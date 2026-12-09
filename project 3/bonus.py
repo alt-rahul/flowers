@@ -15,7 +15,8 @@ from simulation import ALPHA, D, MAX_ACTIONS, SEED, open_mask, run_episode, setu
 # picks needs fewer moves. my bot only walks far when none of its neighbors is warmer, and then it walks to the most
 # likely cell. at those long walks the model compares my bots choice with the most likely cells and walks to the one
 # it predicts needs the fewest moves. to check the prediction, my normal bot and the model bot search the same 200
-# test ships with the same seeds
+# test ships with the same seeds. it is also run once with the model picking after every reading, to see what
+# happens when it can change every step
 
 CHOICES = 5   # how many of the most likely cells the model compares at a long walk
 
@@ -68,17 +69,18 @@ def likeliest_cells(prob, count):
     return best
 
 
-# runs one search like run_episode with my bot, except that at every long walk the model picks the target. returns
-# the moves, the readings, the number of long walks, how many of them the model changed, and the total moves of the
-# walks my bot would have taken and of the walks the model took at those long walks
-def run_model_episode(ship, bot_start, lost, seed, model):
+# runs one search like run_episode with my bot, except that the model picks the target. when every_step is false the
+# model only picks at long walks and compares the most likely cells, when it is true it picks after every reading and
+# also compares the neighbors. returns the moves, the readings, how many times the model picked, how many of those it
+# changed, and the total moves of the walks my bot would have taken and of the walks the model took at those times
+def run_model_episode(ship, bot_start, lost, seed, model, every_step):
     np.random.seed(seed)
     prob = open_mask(ship)
     prob = prob / prob.sum()
     position = bot_start
     moves = 0
     readings = 0
-    long_walks = 0
+    decisions = 0
     changed = 0
     my_walks = 0
     model_walks = 0
@@ -91,11 +93,15 @@ def run_model_episode(ship, bot_start, lost, seed, model):
         prob = update_type_b(prob, position, ping, ALPHA)
 
         target = strategies.my_b(ship, prob, position, ALPHA)
-        if target not in ship.neighbors(position):   # my bot is about to walk to a cell further away
-            long_walks += 1
+        if every_step or target not in ship.neighbors(position):   # at a long walk my bot walks to a cell further away
+            decisions += 1
+            options = likeliest_cells(prob, CHOICES)
+            if every_step:
+                for cell in ship.neighbors(position):
+                    options.append(cell)
             best = target
             best_total = predicted_total(ship, prob, position, target, model)
-            for cell in likeliest_cells(prob, CHOICES):
+            for cell in options:
                 total = predicted_total(ship, prob, position, cell, model)
                 if total < best_total:
                     best = cell
@@ -110,63 +116,80 @@ def run_model_episode(ship, bot_start, lost, seed, model):
         moves += len(path) - 1
         position = target
 
-    return moves, readings, long_walks, changed, my_walks, model_walks
+    return moves, readings, decisions, changed, my_walks, model_walks
 
 
 # runs my normal bot and the model bot on one ship and returns one row for bonus.csv
 def run_ship(job):
-    trial, model = job
+    trial, model, every_step = job
     ship, bot_start, lost = setup_trial(D, trial)
     states, moves, readings = run_episode(ship, bot_start, lost, "mine", SEED + trial)
-    model_moves, model_readings, long_walks, changed, my_walks, model_walks = run_model_episode(
-        ship, bot_start, lost, SEED + trial, model)
-    return [trial, moves, readings, model_moves, model_readings, long_walks, changed, my_walks, model_walks]
+    result = run_model_episode(ship, bot_start, lost, SEED + trial, model, every_step)
+    row = [trial, every_step, moves, readings]
+    for value in result:
+        row.append(value)
+    return row
 
 
-# runs every test ship, saves every ship in bonus.csv and the averages in bonus_summary.csv in the results folder
-def main():
-    model = build_model()
-    jobs = []
-    for trial in range(TRAIN_SHIPS, 1000):
-        jobs.append((trial, model))
-    with Pool() as pool:
-        rows = pool.map(run_ship, jobs)
-    pd.DataFrame(rows, columns=["ship", "moves", "readings", "model moves", "model readings", "long walks",
-                                "changed", "my walks", "model walks"]).to_csv("results/bonus.csv", index=False)
-
-    ships = len(rows)
-    totals = [0, 0, 0, 0, 0, 0, 0, 0]   # moves, readings, model moves, model readings, long walks, changed, walks
+# returns one column of the summary table, the averages and the comparison of my bot and the model bot over the
+# rows of bonus.csv that have this value of every_step
+def summarize(rows, every_step):
+    picked = []
+    for row in rows:
+        if row[1] == every_step:
+            picked.append(row)
+    ships = len(picked)
+    totals = [0, 0, 0, 0, 0, 0, 0, 0]   # the sum of every column after ship and every_step
     savings = []
     better = 0
     worse = 0
-    for row in rows:
+    for row in picked:
         for j in range(8):
-            totals[j] += row[j + 1]
-        savings.append(row[1] - row[3])
-        if row[3] < row[1]:
+            totals[j] += row[j + 2]
+        savings.append(row[2] - row[4])
+        if row[4] < row[2]:
             better += 1
-        elif row[3] > row[1]:
+        elif row[4] > row[2]:
             worse += 1
     average_saving = sum(savings) / ships
     squares = 0
     for saving in savings:
         squares += (saving - average_saving) ** 2
     standard_error = (squares / (ships - 1)) ** 0.5 / ships ** 0.5
-    summary = [["my bot", round(totals[0] / ships, 1), round(totals[1] / ships, 1),
-                round((totals[0] + 0.5 * totals[1]) / ships, 1)],
-               ["my bot with the model at long walks", round(totals[2] / ships, 1), round(totals[3] / ships, 1),
-                round((totals[2] + 0.5 * totals[3]) / ships, 1)],
-               ["moves saved per ship", round(average_saving, 1), "", ""],
-               ["standard error of the moves saved", round(standard_error, 1), "", ""],
-               ["ships where the model bot used fewer moves", better, "", ""],
-               ["ships where it used more moves", worse, "", ""],
-               ["long walks where the model changed the target", f"{totals[5]} of {totals[4]}", "", ""],
-               ["moves of a long walk picked by my bot", round(totals[6] / totals[4], 1), "", ""],
-               ["moves of a long walk picked by the model", round(totals[7] / totals[4], 1), "", ""]]
-    pd.DataFrame(summary, columns=["", "average moves", "average readings", "average cost"]).to_csv(
+    return [round(totals[0] / ships, 1), round(totals[2] / ships, 1),
+            round(totals[1] / ships, 1), round(totals[3] / ships, 1),
+            round((totals[0] + 0.5 * totals[1]) / ships, 1), round((totals[2] + 0.5 * totals[3]) / ships, 1),
+            round(average_saving, 1), round(standard_error, 1), better, worse,
+            f"{totals[5]} of {totals[4]}", round(totals[6] / totals[4], 1), round(totals[7] / totals[4], 1)]
+
+
+# runs every test ship twice, once with the model at long walks and once with the model at every step, then saves
+# every ship in bonus.csv and the summary in bonus_summary.csv in the results folder
+def main():
+    model = build_model()
+    jobs = []
+    for every_step in [False, True]:
+        for trial in range(TRAIN_SHIPS, 1000):
+            jobs.append((trial, model, every_step))
+    with Pool() as pool:
+        rows = pool.map(run_ship, jobs)
+    pd.DataFrame(rows, columns=["ship", "every step", "moves", "readings", "model moves", "model readings",
+                                "model picks", "changed", "my walks", "model walks"]).to_csv(
+        "results/bonus.csv", index=False)
+
+    names = ["average moves of my bot", "average moves with the model", "average readings of my bot",
+             "average readings with the model", "average cost of my bot", "average cost with the model",
+             "moves saved per ship", "standard error of the moves saved", "ships where the model used fewer moves",
+             "ships where the model used more moves", "times the model changed my bots target",
+             "average moves of the walk my bot picked", "average moves of the walk the model picked"]
+    long_walk_column = summarize(rows, False)
+    every_step_column = summarize(rows, True)
+    summary = []
+    for i in range(len(names)):
+        summary.append([names[i], long_walk_column[i], every_step_column[i]])
+        print(summary[i])
+    pd.DataFrame(summary, columns=["", "model at long walks", "model at every step"]).to_csv(
         "results/bonus_summary.csv", index=False)
-    for row in summary:
-        print(row)
 
 
 if __name__ == "__main__":

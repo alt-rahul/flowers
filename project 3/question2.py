@@ -13,6 +13,46 @@ TRAIN_SHIPS = 800
 CLUSTER_COUNTS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 40, 50]   # the number of clusters tried for the elbow plot
 CLUSTERS = 4   # the number of clusters picked from the elbow plot
 KMEANS_SEED = 0
+SUMMARY_NAMES = ["walking_distance", "spread_50", "spread_90", "biggest_prob", "moves_to_likeliest", "possible_cells",
+                 "zero_cells", "zero_neighbors", "neighbor_prob", "prob_within_5", "warmth"]
+
+
+# returns the correlation of two lists of numbers, 1 means they go up together along a straight line, 0 means there
+# is no straight line between them and minus 1 means one goes down when the other goes up
+def correlation(first, second):
+    first_mean = sum(first) / len(first)
+    second_mean = sum(second) / len(second)
+    together = 0
+    first_squares = 0
+    second_squares = 0
+    for i in range(len(first)):
+        together += (first[i] - first_mean) * (second[i] - second_mean)
+        first_squares += (first[i] - first_mean) ** 2
+        second_squares += (second[i] - second_mean) ** 2
+    return together / (first_squares * second_squares) ** 0.5
+
+
+# returns a table with the correlation between every summary number and the moves left, over my training states
+def correlation_table():
+    table = pd.read_csv("results/states.csv")
+    ships = list(table["ship"])
+    bots = list(table["bot"])
+    moves_left = list(table["moves_left"])
+    rows = []
+    for i in range(len(bots)):
+        if bots[i] == "mine" and ships[i] < TRAIN_SHIPS:
+            rows.append(i)
+    moves = []
+    for i in rows:
+        moves.append(moves_left[i])
+    result = []
+    for name in SUMMARY_NAMES:
+        column = list(table[name])
+        values = []
+        for i in rows:
+            values.append(column[i])
+        result.append([name, round(correlation(values, moves), 3)])
+    return pd.DataFrame(result, columns=["input", "correlation with moves left"])
 
 
 # returns four lists from the states of my bot, the two numbers of every training state, their moves left, and the
@@ -93,6 +133,7 @@ def simple_guesses(train_moves, test_moves):
 
 # runs every part of question 2 and saves the tables in the results folder
 def main():
+    correlation_table().to_csv("results/q2_correlations.csv", index=False)
     train_points, train_moves, test_points, test_moves = load_states()
     means, stds = point_stats(train_points)
     scaled_train = scale_points(train_points, means, stds)
@@ -146,6 +187,7 @@ def main():
     pairs.sort()   # from the smallest prediction to the biggest
     table = []
     for prediction, row in pairs:
+        row[0] = len(table) + 1   # the clusters are numbered from the smallest prediction to the biggest
         table.append(row)
     pd.DataFrame(table, columns=["cluster", "walking distance", "spread 90", "train states", "prediction",
                                  "test states", "test average"]).to_csv("results/q2_clusters.csv", index=False)
