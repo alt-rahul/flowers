@@ -1,0 +1,5 @@
+prediction,mean absolute error
+random guess,137.0
+average of the training states,100.7
+k means clusters on the training states,72.7
+k means clusters on the test states,74.0

@@ -1,0 +1,10 @@
+,average moves,average readings,average cost
+my bot,285.5,64.9,317.9
+my bot with the model at long walks,243.6,66.9,277.1
+moves saved per ship,41.9,,
+standard error of the moves saved,8.6,,
+ships where the model bot used fewer moves,125,,
+ships where it used more moves,73,,
+long walks where the model changed the target,1626 of 2186,,
+moves of a long walk picked by my bot,20.3,,
+moves of a long walk picked by the model,17.3,,

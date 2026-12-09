@@ -1,0 +1,4 @@
+bot,average moves,median moves,average readings,moves per reading
+baseline,809.2,714.0,36.7,22.0
+mine,285.0,260.0,65.3,4.4
+mine used fewer moves,870 of 1000 ships,,,

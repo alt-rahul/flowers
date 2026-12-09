@@ -1,0 +1,13 @@
+input,weight
+islands_per_zero,-4.26
+walking_distance,0.104
+spread_50,-0.169
+spread_90,0.761
+biggest_prob,0.029
+moves_to_likeliest,0.058
+possible_cells,0.165
+zero_cells,-0.414
+zero_neighbors,-0.447
+neighbor_prob,-0.292
+prob_within_5,0.147
+warmth,-0.322

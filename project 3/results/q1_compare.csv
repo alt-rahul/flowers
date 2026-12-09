@@ -1,0 +1,8 @@
+inputs,baseline states right %,my states right %,average %
+footprint islands (1 number),90.2,95.7,92.9
+summary (11 numbers),43.9,86.6,65.3
+islands + summary (12 numbers),92.8,97.3,95.0
+11 by 11 window (121 numbers),3.3,97.2,50.3
+whole map (2500 numbers),68.7,43.7,56.2
+pca of the whole map (20 numbers),2.5,96.6,49.6
+pca of the whole map (2 numbers),0.0,100.0,50.0
