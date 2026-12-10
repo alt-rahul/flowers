@@ -1,0 +1,7 @@
+cells compared,average moves of my bot,average moves with the model,average readings of my bot,average readings with the model,average cost of my bot,average cost with the model,moves saved per ship,standard error of the moves saved,ships where the model used fewer moves,ships where the model used more moves,times the model changed my bots target,average moves of the walk my bot picked,average moves of the walk the model picked
+2,269.3,262.2,63.5,66.3,301.0,295.4,7.0,7.0,106,88,1068 of 2159,20.7,19.2
+5,269.3,240.2,63.5,66.0,301.0,273.2,29.1,9.1,118,80,1594 of 2058,21.2,18.0
+10,269.3,220.0,63.5,65.2,301.0,252.6,49.3,8.8,136,62,1640 of 2014,20.8,16.5
+20,269.3,206.7,63.5,64.0,301.0,238.7,62.6,8.7,138,62,1753 of 2109,19.8,14.6
+40,269.3,197.0,63.5,66.9,301.0,230.5,72.2,9.1,146,53,1853 of 2180,19.8,13.0
+80,269.3,195.5,63.5,71.7,301.0,231.4,73.8,9.3,146,52,2008 of 2354,19.3,11.6
