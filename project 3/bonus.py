@@ -27,7 +27,7 @@ TEST_SHIPS = range(TRAIN_SHIPS, 1000)
 
 
 # returns a question 2 model with this many clusters, the centers and averages of the clusters and the means and
-# stds used to scale. with the clusters from question2.py and the same seed it is the exact same model
+# standard deviations used to scale. with the clusters from question2.py and the same seed it is the exact same model
 def build_model(clusters):
     train_points, train_moves, test_points, test_moves = load_states()
     means, stds = point_stats(train_points)

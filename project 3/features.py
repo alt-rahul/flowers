@@ -77,7 +77,7 @@ def most_likely(prob):
     return best, biggest
 
 
-# returns the list of 12 numbers for the state, in the same order as FEATURE_NAMES
+# returns the list of 12 numbers for the state, in the same order as the names above
 def state_features(ship, prob, position):
     dist = map_distance(ship, [position], set())
     islands, zero_cells = footprint_islands(ship, prob)
