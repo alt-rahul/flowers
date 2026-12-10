@@ -40,7 +40,7 @@ A state is very high dimensional, since a 50 by 50 ship has 2500 probabilities. 
 
 *This scatter plot shows the whole map of every state from every fourth ship, along its first two PCA directions.*
 
-The two bots' states lie right on top of each other, so the raw maps do not show a difference. Also, the first two directions only hold «S1»% and «S2»% of the spread of the maps, so a map can not be summed up by a few directions.
+The two bots' states lie right on top of each other, so the raw maps do not show a difference. Also, the first two directions only hold 2.4% and 2.3% of the spread of the maps, so a map can not be summed up by a few directions.
 
 ### Representing a state
 
