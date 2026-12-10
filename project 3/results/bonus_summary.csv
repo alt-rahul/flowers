@@ -1,14 +1,15 @@
-,model at long walks,model at every step
-average moves of my bot,285.5,285.5
-average moves with the model,243.6,372.6
-average readings of my bot,64.9,64.9
-average readings with the model,66.9,270.1
-average cost of my bot,317.9,317.9
-average cost with the model,277.1,507.6
-moves saved per ship,41.9,-87.1
-standard error of the moves saved,8.6,33.9
-ships where the model used fewer moves,125,98
-ships where the model used more moves,73,102
-times the model changed my bots target,1626 of 2186,25172 of 53814
-average moves of the walk my bot picked,20.3,10.5
-average moves of the walk the model picked,17.3,1.4
+,model at long walks,model at every step,model at every step with 50 clusters
+most likely cells compared,80,5,5
+average moves of my bot,285.5,285.5,285.5
+average moves with the model,201.2,372.6,252.4
+average readings of my bot,64.9,64.9,64.9
+average readings with the model,71.0,270.1,159.8
+average cost of my bot,317.9,317.9,317.9
+average cost with the model,236.6,507.6,332.3
+moves saved per ship,84.3,-87.1,33.1
+standard error of the moves saved,9.7,33.9,24.2
+ships where the model used fewer moves,149,98,126
+ships where the model used more moves,49,102,74
+times the model changed my bots target,2054 of 2386,25172 of 53814,15907 of 31764
+average moves of the walk my bot picked,20.3,10.5,9.6
+average moves of the walk the model picked,12.0,1.4,1.6
