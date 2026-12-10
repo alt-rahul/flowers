@@ -93,6 +93,41 @@ def plot_clusters(table):
     save_chart("clusters.png")
 
 
+# returns the number in the bonus summary table for the row called name and the given column
+def summary_value(table, name, column):
+    names = list(table[table.columns[0]])
+    values = list(table[column])
+    for i in range(len(names)):
+        if names[i] == name:
+            return float(values[i])
+
+
+# draws the average moves and half the average detector uses of my bot and both model bots on the test ships
+def plot_bonus_cost(table):
+    names = ["my bot", "model at\nlong walks", "model at\nevery step"]
+    move_costs = [summary_value(table, "average moves of my bot", "model at long walks"),
+                  summary_value(table, "average moves with the model", "model at long walks"),
+                  summary_value(table, "average moves with the model", "model at every step")]
+    reading_costs = [0.5 * summary_value(table, "average readings of my bot", "model at long walks"),
+                     0.5 * summary_value(table, "average readings with the model", "model at long walks"),
+                     0.5 * summary_value(table, "average readings with the model", "model at every step")]
+    spots = []
+    left_spots = []    # where the move bars go
+    right_spots = []   # where the detector bars go
+    for i in range(len(names)):
+        spots.append(i)
+        left_spots.append(i - 0.2)
+        right_spots.append(i + 0.2)
+    plt.figure(figsize=(8, 5))
+    plt.bar(left_spots, move_costs, width=0.4, color="#5c5c5c", label="moves")
+    plt.bar(right_spots, reading_costs, width=0.4, color="#9a9a9a", label="1/2 x detector uses")
+    plt.xticks(spots, names)
+    plt.ylabel("Average cost")
+    plt.title("Where the cost goes on the 200 test ships")
+    plt.legend()
+    save_chart("bonus_cost.png")
+
+
 # reads the results and draws every chart
 def main():
     episodes = pd.read_csv("results/episodes.csv")
@@ -100,7 +135,7 @@ def main():
     bins = []
     for i in range(31):
         bins.append(100 * i)   # bars 100 moves wide from 0 to 3000
-    two_histograms(episodes, "moves", bins, "Moves to find the lostbot", "Number of searches",
+    two_histograms(episodes, "moves", bins, "Moves to find the LostBot", "Number of searches",
                    "Moves per search on the same 1000 ships", "moves_per_search.png")
     bins = []
     for i in range(41):
@@ -110,6 +145,7 @@ def main():
     plot_accuracy_by_readings(pd.read_csv("results/q1_by_readings.csv"))
     plot_elbow(pd.read_csv("results/q2_elbow.csv"))
     plot_clusters(pd.read_csv("results/q2_clusters.csv"))
+    plot_bonus_cost(pd.read_csv("results/bonus_summary.csv"))
 
 
 if __name__ == "__main__":
