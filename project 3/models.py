@@ -3,7 +3,8 @@ import math
 import numpy as np
 
 # this file has the learning algorithms from class written out by hand, logistic regression with gradient descent,
-# pca and k means. numpy is only used to add and multiply whole arrays and to find eigenvectors
+# pca, k means and linear regression. numpy is only used to add and multiply whole arrays, to find eigenvectors and to
+# solve the linear regression equations
 
 
 # returns the average and the standard deviation of every column of X, a column that never changes gets a
@@ -64,21 +65,29 @@ def pca_directions(X, count):
     return np.array(directions)
 
 
-# returns the index of the center in centers that is closest to point, both are pairs of numbers
+# returns the squared distance between two points with the same amount of numbers
+def squared_distance(first, second):
+    total = 0
+    for d in range(len(first)):
+        total += (first[d] - second[d]) ** 2
+    return total
+
+
+# returns the index of the center in centers that is closest to point
 def nearest_center(point, centers):
     best = 0
     best_distance = math.inf
     for j in range(len(centers)):
-        distance = (point[0] - centers[j][0]) ** 2 + (point[1] - centers[j][1]) ** 2
+        distance = squared_distance(point, centers[j])
         if distance < best_distance:
             best = j
             best_distance = distance
     return best
 
 
-# runs k means on points, a list of pairs of numbers, with the given number of clusters and returns the centers and
-# the cluster of every point. it starts with random points as the centers, then repeats two steps until no point
-# changes its cluster:
+# runs k means on points, a list of points with the same amount of numbers, with the given number of clusters and
+# returns the centers and the cluster of every point. it starts with random points as the centers, then repeats two
+# steps until no point changes its cluster:
 # 1. puts every point in the cluster of its closest center
 # 2. moves every center to the average of the points in its cluster
 def k_means(points, clusters, seed):
@@ -87,8 +96,9 @@ def k_means(points, clusters, seed):
     np.random.shuffle(order)
     centers = []
     for j in range(clusters):
-        centers.append(points[order[j]])
+        centers.append(list(points[order[j]]))
     labels = [-1] * len(points)
+    size = len(points[0])   # how many numbers every point has
 
     for rounds in range(300):
         changed = False
@@ -99,16 +109,21 @@ def k_means(points, clusters, seed):
                 changed = True
         if not changed:
             break
-        totals = []   # the sum of the first numbers, the sum of the second numbers and the count for every cluster
+        sums = []     # the sum of every number of the points in each cluster
+        counts = []   # how many points are in each cluster
         for j in range(clusters):
-            totals.append([0, 0, 0])
+            sums.append([0] * size)
+            counts.append(0)
         for i in range(len(points)):
-            totals[labels[i]][0] += points[i][0]
-            totals[labels[i]][1] += points[i][1]
-            totals[labels[i]][2] += 1
+            for d in range(size):
+                sums[labels[i]][d] += points[i][d]
+            counts[labels[i]] += 1
         for j in range(clusters):
-            if totals[j][2] > 0:   # a center with no points stays where it is
-                centers[j] = (totals[j][0] / totals[j][2], totals[j][1] / totals[j][2])
+            if counts[j] > 0:   # a center with no points stays where it is
+                center = []
+                for d in range(size):
+                    center.append(sums[j][d] / counts[j])
+                centers[j] = center
     return centers, labels
 
 
@@ -116,8 +131,7 @@ def k_means(points, clusters, seed):
 def average_distance(points, centers, labels):
     total = 0
     for i in range(len(points)):
-        center = centers[labels[i]]
-        total += math.sqrt((points[i][0] - center[0]) ** 2 + (points[i][1] - center[1]) ** 2)
+        total += math.sqrt(squared_distance(points[i], centers[labels[i]]))
     return total / len(points)
 
 
@@ -143,6 +157,28 @@ def predict_clusters(points, centers, averages):
     predictions = []
     for point in points:
         predictions.append(averages[nearest_center(point, centers)])
+    return predictions
+
+
+# returns the weights of linear regression, one for every number of a point and the constant last. these give the
+# straight line formula with the smallest squared error, found by solving the least squares equations from the intro
+# to supervised learning lecture, inputs transpose inputs times the weights equals inputs transpose values
+def train_linear(points, values):
+    rows = []
+    for point in points:
+        rows.append(list(point) + [1])   # the 1 at the end is multiplied by the constant
+    inputs = np.array(rows, dtype=float)
+    return np.linalg.solve(inputs.T @ inputs, inputs.T @ np.array(values, dtype=float))
+
+
+# returns the linear regression prediction for every point
+def predict_linear(points, weights):
+    predictions = []
+    for point in points:
+        total = weights[len(weights) - 1]
+        for j in range(len(point)):
+            total += weights[j] * point[j]
+        predictions.append(total)
     return predictions
 
 

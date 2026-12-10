@@ -3,11 +3,13 @@ from multiprocessing import Pool
 import numpy as np
 import pandas as pd
 
-from models import average_distance, cluster_averages, k_means, mean_absolute_error, nearest_center, predict_clusters
+from models import (average_distance, cluster_averages, k_means, mean_absolute_error, nearest_center,
+                    predict_clusters, predict_linear, train_linear)
 
 # this file answers question 2, it predicts how many moves my bot still needs from a state. every state is turned
 # into two numbers, the walking distance and the spread, and k means puts the training states into clusters. the
-# prediction for a state is the average moves left of the training states in the cluster with the closest center
+# prediction for a state is the average moves left of the training states in the cluster with the closest center.
+# it also tries other inputs and linear regression, to compare them with this model
 
 TRAIN_SHIPS = 800
 CLUSTER_COUNTS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 40, 50]   # the number of clusters tried for the elbow plot
@@ -15,6 +17,9 @@ CLUSTERS = 4   # the number of clusters picked from the elbow plot
 KMEANS_SEED = 0
 SUMMARY_NAMES = ["walking_distance", "spread_50", "spread_90", "biggest_prob", "moves_to_likeliest", "possible_cells",
                  "zero_cells", "zero_neighbors", "neighbor_prob", "prob_within_5", "warmth"]
+MODEL_INPUTS = ["walking_distance", "spread_90"]   # the two numbers the model uses
+INPUT_CHOICES = [["walking distance", ["walking_distance"]], ["walking distance and spread 90", MODEL_INPUTS],
+                 ["all 11 summary numbers", SUMMARY_NAMES]]   # the inputs compared in the alternatives table
 
 
 # returns the correlation of two lists of numbers, 1 means they go up together along a straight line, 0 means there
@@ -55,12 +60,13 @@ def correlation_table():
     return pd.DataFrame(result, columns=["input", "correlation with moves left"])
 
 
-# returns four lists from the states of my bot, the two numbers of every training state, their moves left, and the
-# same for the test states
-def load_states():
+# returns four lists from the states of my bot, the numbers in columns of every training state, their moves left,
+# and the same for the test states
+def load_states(columns=MODEL_INPUTS):
     table = pd.read_csv("results/states.csv")
-    walking = list(table["walking_distance"])
-    spreads = list(table["spread_90"])
+    values = []   # every column as a list
+    for name in columns:
+        values.append(list(table[name]))
     moves_left = list(table["moves_left"])
     ships = list(table["ship"])
     bots = list(table["bot"])
@@ -71,20 +77,23 @@ def load_states():
     for i in range(len(bots)):
         if bots[i] != "mine":
             continue
+        point = []
+        for column in values:
+            point.append(column[i])
         if ships[i] < TRAIN_SHIPS:
-            train_points.append([walking[i], spreads[i]])
+            train_points.append(point)
             train_moves.append(moves_left[i])
         else:
-            test_points.append([walking[i], spreads[i]])
+            test_points.append(point)
             test_moves.append(moves_left[i])
     return train_points, train_moves, test_points, test_moves
 
 
-# returns the average and standard deviation of the two numbers over the training points
+# returns the average and standard deviation of every number over the training points
 def point_stats(points):
     means = []
     stds = []
-    for j in range(2):
+    for j in range(len(points[0])):
         total = 0
         for point in points:
             total += point[j]
@@ -102,7 +111,10 @@ def point_stats(points):
 def scale_points(points, means, stds):
     scaled = []
     for point in points:
-        scaled.append(((point[0] - means[0]) / stds[0], (point[1] - means[1]) / stds[1]))
+        numbers = []
+        for j in range(len(point)):
+            numbers.append((point[j] - means[j]) / stds[j])
+        scaled.append(numbers)
     return scaled
 
 
@@ -117,6 +129,26 @@ def try_clusters(job):
     test_error = mean_absolute_error(predict_clusters(test_points, centers, averages), test_moves)
     return [clusters, round(average_distance(train_points, centers, labels), 4), round(train_error, 1),
             round(test_error, 1)]
+
+
+# returns one row of the alternatives table for one choice of inputs, the train and test error of k means with the
+# picked number of clusters and of linear regression. job has the name of the inputs and their columns
+def try_inputs(job):
+    name, columns = job
+    train_points, train_moves, test_points, test_moves = load_states(columns)
+    means, stds = point_stats(train_points)
+    scaled_train = scale_points(train_points, means, stds)
+    scaled_test = scale_points(test_points, means, stds)
+    centers, labels = k_means(scaled_train, CLUSTERS, KMEANS_SEED)
+    averages = cluster_averages(labels, train_moves, CLUSTERS)
+    weights = train_linear(train_points, train_moves)
+    row = [name, len(columns)]
+    row.append(round(mean_absolute_error(predict_clusters(scaled_train, centers, averages), train_moves), 1))
+    row.append(round(mean_absolute_error(predict_clusters(scaled_test, centers, averages), test_moves), 1))
+    row.append(round(mean_absolute_error(predict_linear(train_points, weights), train_moves), 1))
+    row.append(round(mean_absolute_error(predict_linear(test_points, weights), test_moves), 1))
+    print(row)
+    return row
 
 
 # returns the errors of the two simple guesses everything is compared to, a random moves left from the training
@@ -193,6 +225,19 @@ def main():
                                  "test states", "test average"]).to_csv("results/q2_clusters.csv", index=False)
     pd.DataFrame([["walking_distance", means[0], stds[0]], ["spread_90", means[1], stds[1]]],
                  columns=["input", "mean", "std"]).to_csv("results/q2_scale.csv", index=False)
+
+    # the same model with other inputs, next to linear regression with each of them
+    jobs = []
+    for name, columns in INPUT_CHOICES:
+        jobs.append((name, columns))
+    with Pool() as pool:
+        alternatives = pool.map(try_inputs, jobs)
+    weights = train_linear(train_points, train_moves)
+    pd.DataFrame(alternatives, columns=["inputs", "numbers", "k means train error", "k means test error",
+                                        "linear regression train error", "linear regression test error"]).to_csv(
+        "results/q2_alternatives.csv", index=False)
+    pd.DataFrame([["walking_distance", weights[0]], ["spread_90", weights[1]], ["constant", weights[2]]],
+                 columns=["input", "weight"]).to_csv("results/q2_linear.csv", index=False)
 
 
 if __name__ == "__main__":

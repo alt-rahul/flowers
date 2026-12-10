@@ -1,3 +1,4 @@
+import math
 from multiprocessing import Pool
 
 import numpy as np
@@ -14,20 +15,24 @@ from simulation import ALPHA, D, MAX_ACTIONS, SEED, open_mask, run_episode, setu
 # this file is the bonus question, it uses the question 2 model to check if a different action than the one my bot
 # picks needs fewer moves. my bot only walks far when none of its neighbors is warmer, and then it walks to the most
 # likely cell. at those long walks the model compares my bots choice with the most likely cells and walks to the one
-# it predicts needs the fewest moves. to check the prediction, my normal bot and the model bot search the same 200
-# test ships with the same seeds. it is also run once with the model picking after every reading, to see what
-# happens when it can change every step
+# it predicts needs the fewest moves. the number of cells it compares is tuned on training ships 600 to 799. to check
+# the prediction, my normal bot and the model bot search the same 200 test ships with the same seeds. it is also run
+# with the model picking after every reading, once with the question 2 model and once with a model with more clusters
 
-CHOICES = 5   # how many of the most likely cells the model compares at a long walk
+CHOICE_COUNTS = [2, 5, 10, 20, 40, 80]   # how many of the most likely cells the model compares at a long walk
+EVERY_STEP_CHOICES = 5   # how many of the most likely cells the model compares when it picks after every reading
+BIG_CLUSTERS = 50        # the clusters of the bigger model, to see if picking every step works with more predictions
+TUNE_SHIPS = range(600, TRAIN_SHIPS)   # the training ships used to pick the number of cells
+TEST_SHIPS = range(TRAIN_SHIPS, 1000)
 
 
-# returns the question 2 model, the centers and averages of the clusters and the means and stds used to scale,
-# it runs k means again with the same seed so it is the exact same model as in question2.py
-def build_model():
+# returns a question 2 model with this many clusters, the centers and averages of the clusters and the means and
+# stds used to scale. with the clusters from question2.py and the same seed it is the exact same model
+def build_model(clusters):
     train_points, train_moves, test_points, test_moves = load_states()
     means, stds = point_stats(train_points)
-    centers, labels = k_means(scale_points(train_points, means, stds), CLUSTERS, KMEANS_SEED)
-    averages = cluster_averages(labels, train_moves, CLUSTERS)
+    centers, labels = k_means(scale_points(train_points, means, stds), clusters, KMEANS_SEED)
+    averages = cluster_averages(labels, train_moves, clusters)
     return [centers, averages, means, stds]
 
 
@@ -70,10 +75,10 @@ def likeliest_cells(prob, count):
 
 
 # runs one search like run_episode with my bot, except that the model picks the target. when every_step is false the
-# model only picks at long walks and compares the most likely cells, when it is true it picks after every reading and
-# also compares the neighbors. returns the moves, the readings, how many times the model picked, how many of those it
-# changed, and the total moves of the walks my bot would have taken and of the walks the model took at those times
-def run_model_episode(ship, bot_start, lost, seed, model, every_step):
+# model only picks at long walks and compares the choices most likely cells, when it is true it picks after every
+# reading and also compares the neighbors. returns the moves, the readings, how many times the model picked, how many
+# of those it changed, and the total moves of the walks my bot would have taken and of the walks the model took
+def run_model_episode(ship, bot_start, lost, seed, model, every_step, choices):
     np.random.seed(seed)
     prob = open_mask(ship)
     prob = prob / prob.sum()
@@ -95,7 +100,7 @@ def run_model_episode(ship, bot_start, lost, seed, model, every_step):
         target = strategies.my_b(ship, prob, position, ALPHA)
         if every_step or target not in ship.neighbors(position):   # at a long walk my bot walks to a cell further away
             decisions += 1
-            options = likeliest_cells(prob, CHOICES)
+            options = likeliest_cells(prob, choices)
             if every_step:
                 for cell in ship.neighbors(position):
                     options.append(cell)
@@ -121,29 +126,32 @@ def run_model_episode(ship, bot_start, lost, seed, model, every_step):
 
 # runs my normal bot and the model bot on one ship and returns one row for bonus.csv
 def run_ship(job):
-    trial, model, every_step = job
+    trial, model, every_step, choices = job
     ship, bot_start, lost = setup_trial(D, trial)
     states, moves, readings = run_episode(ship, bot_start, lost, "mine", SEED + trial)
-    result = run_model_episode(ship, bot_start, lost, SEED + trial, model, every_step)
+    result = run_model_episode(ship, bot_start, lost, SEED + trial, model, every_step, choices)
     row = [trial, every_step, moves, readings]
     for value in result:
         row.append(value)
     return row
 
 
-# returns one column of the summary table, the averages and the comparison of my bot and the model bot over the
-# rows of bonus.csv that have this value of every_step
-def summarize(rows, every_step):
-    picked = []
-    for row in rows:
-        if row[1] == every_step:
-            picked.append(row)
-    ships = len(picked)
+# runs my normal bot and the model bot on every ship in ships at the same time and returns their rows
+def run_setting(pool, ships, model, every_step, choices):
+    jobs = []
+    for trial in ships:
+        jobs.append((trial, model, every_step, choices))
+    return pool.map(run_ship, jobs)
+
+
+# returns one column of the summary table, the averages and the comparison of my bot and the model bot over rows
+def summarize(rows):
+    ships = len(rows)
     totals = [0, 0, 0, 0, 0, 0, 0, 0]   # the sum of every column after ship and every_step
     savings = []
     better = 0
     worse = 0
-    for row in picked:
+    for row in rows:
         for j in range(8):
             totals[j] += row[j + 2]
         savings.append(row[2] - row[4])
@@ -163,32 +171,52 @@ def summarize(rows, every_step):
             f"{totals[5]} of {totals[4]}", round(totals[6] / totals[4], 1), round(totals[7] / totals[4], 1)]
 
 
-# runs every test ship twice, once with the model at long walks and once with the model at every step, then saves
-# every ship in bonus.csv and the summary in bonus_summary.csv in the results folder
+# tunes the number of cells on ships 600 to 799, then runs the test ships with the best number at long walks and
+# with the model picking every step, with both models. saves every test ship in bonus.csv, the tuning in
+# bonus_tuning.csv and the summary in bonus_summary.csv in the results folder
 def main():
-    model = build_model()
-    jobs = []
-    for every_step in [False, True]:
-        for trial in range(TRAIN_SHIPS, 1000):
-            jobs.append((trial, model, every_step))
-    with Pool() as pool:
-        rows = pool.map(run_ship, jobs)
-    pd.DataFrame(rows, columns=["ship", "every step", "moves", "readings", "model moves", "model readings",
-                                "model picks", "changed", "my walks", "model walks"]).to_csv(
-        "results/bonus.csv", index=False)
-
     names = ["average moves of my bot", "average moves with the model", "average readings of my bot",
              "average readings with the model", "average cost of my bot", "average cost with the model",
              "moves saved per ship", "standard error of the moves saved", "ships where the model used fewer moves",
              "ships where the model used more moves", "times the model changed my bots target",
              "average moves of the walk my bot picked", "average moves of the walk the model picked"]
-    long_walk_column = summarize(rows, False)
-    every_step_column = summarize(rows, True)
-    summary = []
+    model = build_model(CLUSTERS)
+    with Pool() as pool:
+        tuning = []
+        best_choices = CHOICE_COUNTS[0]
+        best_saving = -math.inf
+        for choices in CHOICE_COUNTS:
+            column = summarize(run_setting(pool, TUNE_SHIPS, model, False, choices))
+            tuning.append([choices] + column)
+            print(choices, column)
+            if column[6] > best_saving:   # the number of cells that saves the most moves is kept
+                best_choices = choices
+                best_saving = column[6]
+        pd.DataFrame(tuning, columns=["cells compared"] + names).to_csv("results/bonus_tuning.csv", index=False)
+
+        long_walk_rows = run_setting(pool, TEST_SHIPS, model, False, best_choices)
+        every_step_rows = run_setting(pool, TEST_SHIPS, model, True, EVERY_STEP_CHOICES)
+        big_model = build_model(BIG_CLUSTERS)
+        big_rows = run_setting(pool, TEST_SHIPS, big_model, True, EVERY_STEP_CHOICES)
+
+    saved = []
+    for setting, rows in [["long walks", long_walk_rows], ["every step", every_step_rows],
+                          [f"every step with {BIG_CLUSTERS} clusters", big_rows]]:
+        for row in rows:
+            saved.append([setting] + row)
+    pd.DataFrame(saved, columns=["setting", "ship", "every step", "moves", "readings", "model moves",
+                                 "model readings", "model picks", "changed", "my walks", "model walks"]).to_csv(
+        "results/bonus.csv", index=False)
+
+    long_walk_column = summarize(long_walk_rows)
+    every_step_column = summarize(every_step_rows)
+    big_column = summarize(big_rows)
+    summary = [["most likely cells compared", best_choices, EVERY_STEP_CHOICES, EVERY_STEP_CHOICES]]
     for i in range(len(names)):
-        summary.append([names[i], long_walk_column[i], every_step_column[i]])
-        print(summary[i])
-    pd.DataFrame(summary, columns=["", "model at long walks", "model at every step"]).to_csv(
+        summary.append([names[i], long_walk_column[i], every_step_column[i], big_column[i]])
+        print(summary[i + 1])
+    pd.DataFrame(summary, columns=["", "model at long walks", "model at every step",
+                                   f"model at every step with {BIG_CLUSTERS} clusters"]).to_csv(
         "results/bonus_summary.csv", index=False)
 
 

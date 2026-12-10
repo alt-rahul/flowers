@@ -102,15 +102,15 @@ def summary_value(table, name, column):
             return float(values[i])
 
 
-# draws the average moves and half the average detector uses of my bot and both model bots on the test ships
+# draws the average moves and half the average detector uses of my bot and the model bots on the test ships
 def plot_bonus_cost(table):
-    names = ["my bot", "model at\nlong walks", "model at\nevery step"]
-    move_costs = [summary_value(table, "average moves of my bot", "model at long walks"),
-                  summary_value(table, "average moves with the model", "model at long walks"),
-                  summary_value(table, "average moves with the model", "model at every step")]
-    reading_costs = [0.5 * summary_value(table, "average readings of my bot", "model at long walks"),
-                     0.5 * summary_value(table, "average readings with the model", "model at long walks"),
-                     0.5 * summary_value(table, "average readings with the model", "model at every step")]
+    columns = ["model at long walks", "model at every step", "model at every step with 50 clusters"]
+    names = ["my bot", "model at\nlong walks", "model at\nevery step", "model at every step\nwith 50 clusters"]
+    move_costs = [summary_value(table, "average moves of my bot", columns[0])]
+    reading_costs = [0.5 * summary_value(table, "average readings of my bot", columns[0])]
+    for column in columns:
+        move_costs.append(summary_value(table, "average moves with the model", column))
+        reading_costs.append(0.5 * summary_value(table, "average readings with the model", column))
     spots = []
     left_spots = []    # where the move bars go
     right_spots = []   # where the detector bars go
@@ -126,6 +126,31 @@ def plot_bonus_cost(table):
     plt.title("Where the cost goes on the 200 test ships")
     plt.legend()
     save_chart("bonus_cost.png")
+
+
+# draws the moves saved per search at long walks for every number of most likely cells the model compares
+def plot_bonus_tuning(table):
+    plt.figure(figsize=(8, 5))
+    plt.plot(list(table["cells compared"]), list(table["moves saved per ship"]), marker="o", color=MINE_COLOR)
+    plt.xlabel("Most likely cells the model compares at a long walk")
+    plt.ylabel("Moves saved per search")
+    plt.title("Tuning the bonus model on training ships 600 to 799")
+    plt.grid()
+    save_chart("bonus_tuning.png")
+
+
+# draws the first two pca coordinates of the whole map of every state, one color for each bot
+def plot_pca(table):
+    plt.figure(figsize=(8, 5))
+    plt.scatter(values_for_bot(table, "baseline", "first"), values_for_bot(table, "baseline", "second"), s=2,
+                alpha=0.3, color=BASELINE_COLOR, label="baseline bot")
+    plt.scatter(values_for_bot(table, "mine", "first"), values_for_bot(table, "mine", "second"), s=2, alpha=0.3,
+                color=MINE_COLOR, label="my bot")
+    plt.xlabel("First PCA direction")
+    plt.ylabel("Second PCA direction")
+    plt.title("The whole map of every state after PCA")
+    plt.legend(markerscale=5)
+    save_chart("pca_maps.png")
 
 
 # reads the results and draws every chart
@@ -146,6 +171,8 @@ def main():
     plot_elbow(pd.read_csv("results/q2_elbow.csv"))
     plot_clusters(pd.read_csv("results/q2_clusters.csv"))
     plot_bonus_cost(pd.read_csv("results/bonus_summary.csv"))
+    plot_bonus_tuning(pd.read_csv("results/bonus_tuning.csv"))
+    plot_pca(pd.read_csv("results/q1_pca.csv"))
 
 
 if __name__ == "__main__":

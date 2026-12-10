@@ -6,11 +6,16 @@ from generate import MAP_EVERY
 from models import column_stats, pca_directions, predict_logistic, scale, train_logistic
 
 # this file answers question 1, it compares the searches of the two bots and trains logistic regression to tell
-# which bot a single state came from. ships 0 to 799 are for training and ships 800 to 999 are only for testing
+# which bot a single state came from. ships 0 to 799 are for training and ships 800 to 999 are only for testing.
+# the settings are tuned by training on ships 0 to 599 and checking on ships 600 to 799, so the test ships are never
+# used to pick them
 
 TRAIN_SHIPS = 800
+TUNE_SHIPS = 600   # ships below this train and the rest of the training ships check each setting
 STEPS = 2000       # gradient descent steps for logistic regression
 STEP_SIZE = 0.5
+STEP_SIZES = [0.05, 0.5, 2]       # the step sizes tried when tuning
+STEP_COUNTS = [200, 2000, 5000]   # the numbers of steps tried when tuning
 WINDOW = 5         # the window around the locatorbot goes 5 cells each way, so it is 11 by 11
 READING_GROUPS = [["1 to 2", 1, 2], ["3 to 5", 3, 5], ["6 to 10", 6, 10], ["11 to 20", 11, 20],
                   ["21 to 40", 21, 40], ["41 or more", 41, 100000]]
@@ -75,7 +80,7 @@ def accuracies(guesses, labels):
 
 # trains logistic regression on the training rows of X and returns the three accuracies on the test rows and the
 # weights. X is an array with one row per state, labels is 1 for mine and 0 for the baseline
-def train_and_test(X, labels, is_train):
+def train_and_test(X, labels, is_train, steps=STEPS, step_size=STEP_SIZE):
     train_rows = []
     test_rows = []
     for i in range(len(labels)):
@@ -90,9 +95,62 @@ def train_and_test(X, labels, is_train):
     X_test = scale(X_test, means, stds)
     train_labels = np.array([labels[i] for i in train_rows])
     test_labels = [labels[i] for i in test_rows]
-    weights, bias = train_logistic(X_train, train_labels, STEPS, STEP_SIZE)
+    weights, bias = train_logistic(X_train, train_labels, steps, step_size)
     guesses = predict_logistic(X_test, weights, bias)
     return accuracies(guesses, test_labels), weights, guesses, test_rows
+
+
+# returns a table with the accuracy of logistic regression on the 12 numbers for every step size and number of steps,
+# trained on ships 0 to 599 and checked on ships 600 to 799
+def tune_logistic(states):
+    X = []
+    labels = []
+    is_train = []
+    for row in states:
+        if row[0] < TRAIN_SHIPS:
+            X.append(feature_numbers(row))
+            labels.append(1 if row[1] == "mine" else 0)
+            is_train.append(row[0] < TUNE_SHIPS)
+    table = []
+    for step_size in STEP_SIZES:
+        for steps in STEP_COUNTS:
+            result = train_and_test(np.array(X), labels, is_train, steps, step_size)[0]
+            table.append([step_size, steps] + result)
+            print(step_size, steps, result)
+    return pd.DataFrame(table, columns=["step size", "steps", "baseline states right %", "my states right %",
+                                        "average %"])
+
+
+# returns the cutoff on islands per zero cell with the best average accuracy on the training states, where a state
+# below the cutoff is guessed to be from my bot, and the three accuracies of that cutoff on the test states
+def cutoff_rule(states):
+    train_islands = []
+    train_labels = []
+    test_islands = []
+    test_labels = []
+    for row in states:
+        label = 1 if row[1] == "mine" else 0
+        if row[0] < TRAIN_SHIPS:
+            train_islands.append(row[FIRST_FEATURE])
+            train_labels.append(label)
+        else:
+            test_islands.append(row[FIRST_FEATURE])
+            test_labels.append(label)
+    best_cutoff = 0
+    best_average = 0
+    for i in range(5, 300):
+        cutoff = round(0.002 * i, 3)   # every cutoff from 0.01 to 0.598
+        guesses = []
+        for value in train_islands:
+            guesses.append(1 if value < cutoff else 0)
+        average = accuracies(guesses, train_labels)[2]
+        if average > best_average:
+            best_cutoff = cutoff
+            best_average = average
+    test_guesses = []
+    for value in test_islands:
+        test_guesses.append(1 if value < best_cutoff else 0)
+    return best_cutoff, accuracies(test_guesses, test_labels)
 
 
 # returns the 11 by 11 square of probabilities around position as one list, cells off the ship count as 0
@@ -149,13 +207,31 @@ def compare_inputs(states, maps):
         if is_train[i]:
             train_whole.append(whole[i])
     means, stds = column_stats(np.array(train_whole))
+    train_scaled = scale(np.array(train_whole), means, stds)
     for count in [20, 2]:
-        directions = pca_directions(scale(np.array(train_whole), means, stds), count)
+        directions = pca_directions(train_scaled, count)
         coordinates = scale(whole, means, stds) @ directions.T   # the coordinate of every state along every direction
         result = train_and_test(coordinates, labels, is_train)[0]
         table.append([f"pca of the whole map ({count} numbers)"] + result)
         print(count, result)
+    save_pca_picture(rows, coordinates, train_scaled, directions)
     return pd.DataFrame(table, columns=["inputs", "baseline states right %", "my states right %", "average %"])
+
+
+# saves the first two pca coordinates of every state for the scatter plot, and the share of all the spread of the
+# training maps that each of the two directions holds
+def save_pca_picture(rows, coordinates, train_scaled, directions):
+    points = []
+    for i in range(len(rows)):
+        points.append([rows[i][0], rows[i][1], coordinates[i][0], coordinates[i][1]])
+    pd.DataFrame(points, columns=["ship", "bot", "first", "second"]).to_csv("results/q1_pca.csv", index=False)
+    total = (train_scaled ** 2).sum()   # all the spread of the scaled training maps
+    shares = []
+    for d in range(2):
+        along = train_scaled @ directions[d]   # the coordinate of every training map along one direction
+        shares.append([d + 1, round(100 * (along ** 2).sum() / total, 2)])
+    pd.DataFrame(shares, columns=["direction", "share of the spread %"]).to_csv("results/q1_pca_share.csv",
+                                                                                index=False)
 
 
 # returns a table with the accuracy on each bots test states, split up by how many readings were done so far
@@ -192,8 +268,13 @@ def main():
         is_train.append(row[0] < TRAIN_SHIPS)
     result, weights, guesses, test_rows = train_and_test(np.array(X), labels, is_train)
     print("main model", result)
-    pd.DataFrame([result], columns=["baseline states right %", "my states right %", "average %"]).to_csv(
+    cutoff, cutoff_result = cutoff_rule(states)
+    print("cutoff", cutoff, cutoff_result)
+    pd.DataFrame([["logistic regression on the 12 numbers"] + result,
+                  [f"islands per zero cell below {cutoff}"] + cutoff_result],
+                 columns=["model", "baseline states right %", "my states right %", "average %"]).to_csv(
         "results/q1_main.csv", index=False)
+    tune_logistic(states).to_csv("results/q1_tuning.csv", index=False)
     weight_table = []
     for j in range(len(FEATURE_NAMES)):
         weight_table.append([FEATURE_NAMES[j], round(weights[j], 3)])
