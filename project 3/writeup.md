@@ -11,7 +11,7 @@ Before I answer each question, I will provide a brief overview of how I built th
 
 Both bots search the same 1000 ships of size 50 by 50, from the same starting cell, with the LostBot in the same cell and the same detector seed, so any difference between two episodes comes from the bot. A state is the map, the probability of every cell and the location of the LocatorBot. I record one right after every detection, since that is the only time the probabilities change, and it is also when the bot decides where to go next. This gives 99,994 states (35,716 from the baseline and 64,278 from my bot), and for each one I also save the number of moves the bot still needed to find the LostBot.
 
-Ships 0 to 799 are used for training and ships 800 to 999 are only used for testing. I split by ship and not by state, because two states from the same search are almost the same, so the test would partly be checking memory. Whenever I tuned a setting, I trained on ships 0 to 599 and checked on ships 600 to 799, so the test ships were never used to pick anything. As per instructions, I implemented every model myself, and only used numpy for the matrix math and its eigenvalue solver.
+Ships 0 to 799 are used for training and ships 800 to 999 are only used for testing. I split by ship and not by state, because two states from the same search are almost the same, so the test would partly be checking memory. Whenever I tuned a setting, I checked it on ships 600 to 799, which are part of the training ships, so the test ships were never used to pick anything. As per instructions, I implemented every model myself, and only used numpy for the matrix math and its eigenvalue solver.
 
 ## Q1 - Telling the Bots Apart
 
@@ -109,7 +109,7 @@ To see which representation matters, I also compared all of them with logistic r
 | PCA of the whole map (20 numbers) | 2.5% | 96.6% | 49.6% |
 | PCA of the whole map (2 numbers) | 0.0% | 100.0% | 50.0% |
 
-Based on the tables, the footprint islands do almost all of the work. Alone they get 92.9%, a single cutoff on them gets 95.1%, and the 11 summary numbers only add a little on top. However, the raw map and both smaller versions of it did not work: the window and PCA models almost always guess my bot, and the whole map only gets 56.2%. The summary numbers alone get 65.3%, but mostly by recognizing my bot's states (only 43.9% of the baseline's are right).
+Based on the tables, the footprint islands do almost all of the work. On every fourth ship they get 92.9% alone, and the 11 summary numbers only add 2.1 points on top. On all the test ships, a single cutoff on them gets 95.1%, almost as much as the full model. However, the raw map and both smaller versions of it did not work: the window and PCA models almost always guess my bot, and the whole map only gets 56.2%. The summary numbers alone get 65.3%, but mostly by recognizing my bot's states (only 43.9% of the baseline's are right).
 
 ![Accuracy by detections](plots/accuracy_by_readings.png)
 
@@ -212,4 +212,53 @@ For three of the four clusters, the prediction is within 3.6 moves of the real a
 
 ## Bonus - A Better Action?
 
-«BONUS»
+To answer the question directly, yes, at the long walks. When my bot has no warmer neighbor and walks to the most likely cell, the model predicts that a different cell needs fewer moves «PCT»% of the time, and following it saved «SAVE» moves per search on the 200 test ships. When the model picks at every step, it also wants different actions, but following them does not help.
+
+### How the model picks an action
+
+This is one step of policy improvement from the MDP lecture: the best action is the one with the best immediate result plus the expected utility U of where it leads. The question 2 model is U for my bot, and since moves are a cost, the best action has the smallest total. For walking to cell x and running the detector there:
+
+$$\text{predicted moves}(x) = \text{moves to } x + P(\text{ping at } x)\, U(\text{after a ping}) + P(\text{no ping at } x)\, U(\text{after no ping})$$
+
+If the LostBot is in x, no moves are left. The chance of a ping is the warmth of x from project 2 minus the chance the LostBot is in x, and the state after each detection comes from the project 2 update. At every long walk, the model scores my bot's choice and the most likely cells, and walks to the one with the smallest total. For example, on test ship 801 after my bot's 141st detection:
+
+1. My bot has no warmer neighbor, so it wants to walk to the most likely cell (4, 23), with probability 0.288. It is diagonally next to the LocatorBot, but a wall is in the way, so it is 26 moves away.
+2. The second most likely cell (1, 25) has probability 0.185 and is only 3 moves away.
+3. After a detection at either cell, the model predicts 61.2 more moves (cluster 1) unless the LostBot is found. So (4, 23) scores 26 + (1 - 0.288) x 61.2 = 69.6, and (1, 25) scores 3 + (1 - 0.185) x 61.2 = 52.9.
+4. The next best cells score 59.0 and 62.2, so the model walks to (1, 25).
+
+It seems counter intuitive at first to skip the most likely cell, but the second most likely cell is almost as good and saves 23 moves of walking.
+
+### Tuning it
+
+How many of the most likely cells the model compares is a setting, so I tuned it on ships 600 to 799.
+
+![Bonus tuning](plots/bonus_tuning.png)
+
+*This line plot shows the moves saved per search at the long walks, for each number of most likely cells the model compares.*
+
+Comparing only 2 cells saves 7.0 moves per search, but the savings grow with more cells and level off after 40 (72.2 with 40 and 73.8 with 80), so I used 80. More cells give the model more chances to find a close cell that is almost as likely as the far one.
+
+### Verifying it
+
+A prediction is only a prediction, so I ran my normal bot and the model bot on the same 200 test ships, with the same starting cells, LostBot and detector seed, and compared them ship by ship. I also let the model pick after every detection (comparing my bot's choice, the neighbors and the 5 most likely cells), once with the 4 cluster model and once with a 50 cluster model.
+
+| | My bot | Model at long walks | Model at every step | Every step, 50 clusters |
+|---|---|---|---|---|
+| Average moves | 285.5 | «LMOV» | «EMOV» | «BMOV» |
+| Average detections | 64.9 | «LREAD» | «EREAD» | «BREAD» |
+| Average cost (moves + 1/2 detections) | 317.9 | «LCOST» | «ECOST» | «BCOST» |
+| Moves saved per ship (standard error) | | «SAVE» («SE») | «ESAVE» («ESE») | «BSAVE» («BSE») |
+| Ships with fewer moves, more moves | | «LB», «LW» | «EB», «EW» | «BB», «BW» |
+
+![Where the cost goes](plots/bonus_cost.png)
+
+*This bar chart shows where the cost of my bot and the model bots goes on the 200 test ships.*
+
+«VERIFY»
+
+I think the long walks improve because my bot always walks to the single most likely cell no matter how far away it is, while near the end of a search the top few cells often have similar probabilities, so a closer one is almost as good. The model's long walks were «WD» moves shorter on average («MW» compared to «YW»). It is still worse on «LW» ships, probably because with only 4 predictions, a farther cell sometimes wins just because a detection there could move the state into a cluster with a smaller average. The model at every step fails for three reasons:
+
+1. The model is the average for my bot's own policy, so it is only fair if the bot goes back to acting like my bot after the change. When the model picks every step, the bot never acts like my bot again.
+2. With only 4 clusters, one step almost never changes the prediction, so the cheapest option is to barely move («EW1» moves per choice on average). The 50 cluster model fixes the extra moves, but it still barely moves («BW1»).
+3. The model only counts moves, and detections do not count as moves, so it keeps using the detector in the same area instead of walking.
