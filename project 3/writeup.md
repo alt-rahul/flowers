@@ -180,11 +180,11 @@ To check these choices, I also ran k means with 4 clusters on other inputs, and 
 
 | Inputs | k means test error | Linear regression test error |
 |---|---|---|
-| Walking distance | «A1K» | «A1L» |
-| Walking distance and spread 90 | «A2K» | «A2L» |
-| All 11 summary numbers | «A3K» | «A3L» |
+| Walking distance | 75.4 | 74.4 |
+| Walking distance and spread 90 | 74.0 | 71.4 |
+| All 11 summary numbers | 75.2 | 71.2 |
 
-Adding spread 90 to the walking distance helps both models, but the other 9 numbers barely change anything, so two numbers are enough. However, linear regression is slightly better (moves left = «W1» x walking distance + «W2» x spread 90 + «W0»), and so is k means with 50 clusters (71.2). I kept 4 clusters anyway, because that is where the elbow is, the gain is only about «GAIN» moves, and with 4 clusters every prediction can be checked against the real average of its test states below.
+Adding spread 90 to the walking distance helps both models, but adding the other 9 numbers does not help (k means even gets worse), so two numbers are enough. However, linear regression is slightly better (moves left = 2.09 x walking distance + 0.138 x spread 90 + 29.8), and so is k means with 50 clusters (71.2). I kept 4 clusters anyway, because that is where the elbow is, the gain is only about 3 moves, and with 4 clusters every prediction can be checked against the real average of its test states below.
 
 ### Better than random guesses, and generalizing
 
