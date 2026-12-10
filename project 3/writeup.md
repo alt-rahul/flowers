@@ -15,7 +15,7 @@ Ships 0 to 799 are used for training and ships 800 to 999 are only used for test
 
 ## Q1 - Telling the Bots Apart
 
-To answer the question directly, yes, there is a meaningful difference between the episodes, since my bot's episodes are about a third as long as the baseline's. Individual states can also be told apart, with «MAIN»% of the test states labeled correctly. However, the difference is not in the probabilities themselves, but in the footprints each bot leaves behind on the map.
+To answer the question directly, yes, there is a meaningful difference between the episodes, since my bot's episodes are about a third as long as the baseline's. Individual states can also be told apart, with 95.8% of the test states labeled correctly. However, the difference is not in the probabilities themselves, but in the footprints each bot leaves behind on the map.
 
 ### The episodes
 
@@ -94,8 +94,8 @@ I report the accuracy on each bot's states separately, because 64% of the states
 
 | Model, on the 200 test ships | Baseline states right | My states right | Average |
 |---|---|---|---|
-| Logistic regression on the islands and 11 summary numbers | «LB»% | «LM»% | «MAIN»% |
-| My bot if islands per zero cell is below «CUT» | «CB»% | «CM»% | «CA»% |
+| Logistic regression on the islands and 11 summary numbers | 93.9% | 97.6% | 95.8% |
+| My bot if islands per zero cell is below 0.202 | 94.7% | 95.6% | 95.1% |
 
 To see which representation matters, I also compared all of them with logistic regression on every fourth ship (200 training ships and 50 test ships), since the full maps of all 1000 ships did not fit in memory.
 
@@ -109,7 +109,7 @@ To see which representation matters, I also compared all of them with logistic r
 | PCA of the whole map (20 numbers) | 2.5% | 96.6% | 49.6% |
 | PCA of the whole map (2 numbers) | 0.0% | 100.0% | 50.0% |
 
-Based on the tables, the footprint islands do almost all of the work. Alone they get 92.9%, a single cutoff on them gets «CA»%, and the 11 summary numbers only add a little on top. However, the raw map and both smaller versions of it did not work: the window and PCA models almost always guess my bot, and the whole map only gets 56.2%. The summary numbers alone get 65.3%, but mostly by recognizing my bot's states (only 43.9% of the baseline's are right).
+Based on the tables, the footprint islands do almost all of the work. Alone they get 92.9%, a single cutoff on them gets 95.1%, and the 11 summary numbers only add a little on top. However, the raw map and both smaller versions of it did not work: the window and PCA models almost always guess my bot, and the whole map only gets 56.2%. The summary numbers alone get 65.3%, but mostly by recognizing my bot's states (only 43.9% of the baseline's are right).
 
 ![Accuracy by detections](plots/accuracy_by_readings.png)
 
