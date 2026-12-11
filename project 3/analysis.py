@@ -18,28 +18,33 @@ def save_chart(name):
     plt.close()
 
 
-# takes the q1_pictures table, draws the 11 by 11 share ruled out of each bot side by side and saves footprints.png
+# takes the q1_pictures table, averages the share ruled out of the cells 0 to 5 steps away from the locatorbot for
+# each bot, draws one line for each bot and saves footprints.png
 def plot_footprints(table):
     rows = table.values.tolist()
-    figure, axes = plt.subplots(1, 2, figsize=(10, 4.5))
+    plt.figure(figsize=(7, 4.5))
     bots = ["baseline", "mine"]
     for side in range(2):
         bot = bots[side]
-        picture = []
-        for i in range(11):
-            picture.append([0] * 11)
-        for name, row_offset, col_offset, share in rows:
-            if name == bot:
-                picture[row_offset + 5][col_offset + 5] = share
-        image = axes[side].imshow(picture, cmap="Greys", vmin=0, vmax=1)
+        distances = []
+        shares = []
+        for distance in range(6):
+            total = 0
+            count = 0
+            for name, row_offset, col_offset, share in rows:
+                if name == bot and abs(row_offset) + abs(col_offset) == distance:
+                    total += share
+                    count += 1
+            distances.append(distance)
+            shares.append(total / count)
         if side == 0:
-            axes[side].set_title("Baseline bot")
+            plt.plot(distances, shares, color="#9a9a9a", marker="o", label="Baseline bot")
         else:
-            axes[side].set_title("My bot")
-        axes[side].set_xticks([0, 5, 10], ["-5", "0", "5"])
-        axes[side].set_yticks([0, 5, 10], ["-5", "0", "5"])
-    figure.colorbar(image, ax=axes, label="Share of states where the cell is ruled out")
-    figure.suptitle("Average footprints around the LocatorBot, which is at the center")
+            plt.plot(distances, shares, color=MINE_COLOR, marker="o", label="My bot")
+    plt.xlabel("Steps away from the LocatorBot")
+    plt.ylabel("Share of states where the cell is ruled out")
+    plt.title("How far the ruled out cells reach around the LocatorBot")
+    plt.legend()
     save_chart("footprints.png")
 
 
