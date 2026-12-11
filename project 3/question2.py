@@ -4,36 +4,36 @@ import random
 import pandas as pd
 import torch
 
-# this file answers question 2, it predicts how many moves my bot still needs from the biggest probability on the map.
-# the model is a lookup table, the training states are sorted by the biggest probability and cut into groups of the
-# same size, and each group predicts its average moves left. the table is then turned into a neural network with one
-# sigmoid for every step of the table. the number of groups is picked by training on ships 0 to 599 and checking on
-# ships 600 to 799, so the test ships 800 to 999 are never used to pick anything
+# this file reads states.csv and saves the question 2 tables in the results folder. the number of groups of the
+# lookup table is picked with ships 0 to 599 for fitting and ships 600 to 799 for checking, and ships 800 to 999 are
+# only used for testing
 
 TRAIN_SHIPS = 800
 CHECK_SHIPS = 600
 GROUP_COUNTS = [2, 5, 10, 20, 50, 100, 200]   # the numbers of groups tried
-STEEPNESS = 20          # how sharp every sigmoid step of the network starts
-FINE_TUNE_STEPS = 300   # gradient descent steps for the network that starts from the table
+STEEPNESS = 20          # the starting weight of every sigmoid of the network
+FINE_TUNE_STEPS = 300   # training steps for the network made from the table
 FINE_TUNE_SIZE = 0.01
-RANDOM_STEPS = 3000     # gradient descent steps for the same network from a random start
+RANDOM_STEPS = 3000     # training steps for the same network from a random start
 RANDOM_SIZE = 0.05
 CURVE_POINTS = 200      # points of the table and the network saved for the plot
 
 
-# returns the biggest probability and the moves left of my bot's states on ships from first up to but not last
+# takes the rows of states.csv and two ship numbers, and returns two lists, the biggest probability and the moves left
+# of every state of my bot on the ships from first up to but not including last
 def my_states(states, first, last):
     values = []
     lefts = []
     for row in states:
-        if row[1] == "mine" and first <= row[0] < last:
+        if row[1] == "mine" and row[0] >= first and row[0] < last:
             values.append(row[8])
             lefts.append(row[6])
     return values, lefts
 
 
-# returns the lookup table, the biggest value in every group and every group's average moves left. the states are
-# sorted by their value and cut into groups of the same size, like binning the colors in the clustering notes
+# takes the biggest probabilities, the moves left and a number of groups, sorts the states by biggest probability,
+# cuts them into groups of the same size, and returns the biggest value in every group and the average moves left of
+# every group
 def fit_table(values, lefts, groups):
     pairs = []
     for i in range(len(values)):
@@ -53,7 +53,8 @@ def fit_table(values, lefts, groups):
     return tops, averages
 
 
-# returns the group of value, the first group whose biggest value is at least value, or the last group
+# takes the biggest value of every group and one value, and returns the first group whose biggest value is at least
+# the value, or the last group
 def table_group(tops, value):
     for group in range(len(tops)):
         if value <= tops[group]:
@@ -61,7 +62,7 @@ def table_group(tops, value):
     return len(tops) - 1
 
 
-# returns the prediction of the lookup table for every value
+# takes the lookup table and a list of values, and returns a list with the average of the group of every value
 def predict_table(tops, averages, values):
     predictions = []
     for value in values:
@@ -69,7 +70,7 @@ def predict_table(tops, averages, values):
     return predictions
 
 
-# returns the mean absolute error, the average gap between the predictions and the real moves left
+# takes a list of predictions and a list of real moves left, and returns the average absolute gap between them
 def mean_absolute_error(predictions, lefts):
     total = 0
     for i in range(len(lefts)):
@@ -77,10 +78,8 @@ def mean_absolute_error(predictions, lefts):
     return total / len(lefts)
 
 
-# returns the lookup table as a neural network with one hidden layer of sigmoids on the log of the biggest
-# probability. each step between two groups becomes one sigmoid placed at the top of the lower group and scaled by
-# the jump between the two averages, and the first average is the constant. this is the sum of scaled sigmoids from
-# the quadratic sigmoid experiment notes
+# takes the lookup table, makes a network with one hidden layer of sigmoids, one sigmoid for every step between two
+# groups, sets its weights by hand so it gives the table on the log of the biggest probability, and returns it
 def table_network(tops, averages):
     steps = len(averages) - 1
     hidden = torch.nn.Linear(1, steps)
@@ -88,13 +87,13 @@ def table_network(tops, averages):
     with torch.no_grad():
         for j in range(steps):
             hidden.weight[j][0] = STEEPNESS
-            hidden.bias[j] = -STEEPNESS * math.log(tops[j])
-            output.weight[0][j] = averages[j + 1] - averages[j]
+            hidden.bias[j] = -STEEPNESS * math.log(tops[j])     # the step is at the top of group j
+            output.weight[0][j] = averages[j + 1] - averages[j]  # the jump from group j to the next group
         output.bias[0] = averages[0]
     return torch.nn.Sequential(hidden, torch.nn.Sigmoid(), output)
 
 
-# returns a tensor with one row for every value, holding the log of the value
+# takes a list of values, and returns a tensor with one row for every value holding the log of the value
 def network_inputs(values):
     rows = []
     for value in values:
@@ -102,7 +101,8 @@ def network_inputs(values):
     return torch.tensor(rows, dtype=torch.float32)
 
 
-# trains the network with gradient descent on the mean squared error over all the training states at once
+# takes a network, the training values and moves left, a number of steps and a step size, and trains the network with
+# Adam on the mean squared error over all the training states at once, it returns nothing
 def train_network(network, values, lefts, steps, step_size):
     inputs = network_inputs(values)
     targets = torch.tensor(lefts, dtype=torch.float32)
@@ -114,19 +114,22 @@ def train_network(network, values, lefts, steps, step_size):
         optimizer.step()
 
 
-# returns the prediction of the network for every value
+# takes a network and a list of values, and returns a list with the prediction of the network for every value
 def predict_network(network, values):
     with torch.no_grad():
-        return network(network_inputs(values)).squeeze(1).tolist()
+        predictions = network(network_inputs(values)).squeeze(1).tolist()
+    return predictions
 
 
-# returns one row of the errors table, the train and test error of one way of predicting
+# takes a name and the train and test predictions and moves left, and returns a row with the name, the train error
+# and the test error
 def error_row(name, train_predictions, train_lefts, test_predictions, test_lefts):
     return [name, round(mean_absolute_error(train_predictions, train_lefts), 1),
             round(mean_absolute_error(test_predictions, test_lefts), 1)]
 
 
-# runs every part of question 2 and saves the tables in the results folder
+# reads states.csv, runs every part of question 2 and saves q2_tuning.csv, q2_errors.csv, q2_table.csv and
+# q2_curve.csv in the results folder
 def main():
     states = pd.read_csv("results/states.csv").values.tolist()
     fit_values, fit_lefts = my_states(states, 0, CHECK_SHIPS)
@@ -147,12 +150,13 @@ def main():
             best_error = error
     pd.DataFrame(tuning, columns=["groups", "error on ships 600 to 799"]).to_csv("results/q2_tuning.csv", index=False)
 
-    # the two simple guesses, a random training state's moves left and the average of the training states
+    # the two simple guesses, the moves left of a random training state and the average of the training states
     random.seed(0)
     train_average = sum(train_lefts) / len(train_lefts)
     guesses = {"random": [[], []], "average": [[], []]}
-    for part, lefts in [[0, train_lefts], [1, test_lefts]]:
-        for left in lefts:
+    both_lefts = [train_lefts, test_lefts]   # part 0 is the training states and part 1 is the test states
+    for part in range(2):
+        for left in both_lefts[part]:
             guesses["random"][part].append(random.choice(train_lefts))
             guesses["average"][part].append(train_average)
     errors = [error_row("random guess", guesses["random"][0], train_lefts, guesses["random"][1], test_lefts),
@@ -164,7 +168,7 @@ def main():
     errors.append(error_row(f"lookup table with {best} groups", predict_table(tops, averages, train_values),
                             train_lefts, predict_table(tops, averages, test_values), test_lefts))
 
-    # the network made from the table, before and after gradient descent
+    # the network made from the table, before and after training
     network = table_network(tops, averages)
     errors.append(error_row("network made from the table, no training", predict_network(network, train_values),
                             train_lefts, predict_network(network, test_values), test_lefts))

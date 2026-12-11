@@ -1,11 +1,11 @@
 import numpy as np
 
-# this file turns one state, the probabilities and the locatorbot's position on a ship, into the numbers this project
-# uses. a ruled out cell is an open cell with probability 0, a possible cell is one the lostbot could still be in
+# this file has the functions that take the ship and the probability array of one state and return the numbers and
+# maps saved for that state
 
 
-# returns the edge share, every side of a ruled out cell that touches a possible cell is counted, then the count is
-# divided by the number of ruled out cells. separate crosses are mostly edge, a trail of crosses is not
+# takes the ship and the probability array, counts every side of an open cell with probability 0 that touches a cell
+# with probability above 0, and returns that count divided by the number of open cells with probability 0
 def edge_share(ship, prob):
     ruled_out = 0
     edges = 0
@@ -18,13 +18,14 @@ def edge_share(ship, prob):
     return edges / ruled_out
 
 
-# returns the biggest probability on the map, which says how sure the map is about where the lostbot is
+# takes the probability array and returns its largest value as a float
 def biggest_probability(prob):
     return float(prob.max())
 
 
-# returns the two maps the cnn looks at as one array, the first map is 1 on every ruled out cell and the second map
-# is 1 on every possible cell, everything else is 0
+# takes the ship and the probability array, and returns an array of two maps the size of the ship, the first map is 1
+# on every open cell with probability 0, the second map is 1 on every open cell with probability above 0, and every
+# other cell is 0
 def two_maps(ship, prob):
     maps = np.zeros((2, ship.D, ship.D), dtype=np.uint8)
     for row, col in ship.open_cells():

@@ -7,20 +7,20 @@ import pandas as pd
 from features import biggest_probability, edge_share, two_maps
 from simulation import D, SEED, run_episode, setup_trial
 
-# this file runs the project bot and my bot on the same 1000 ships and saves every state and every search. the pool
-# runs one ship on each core at the same time like in project 2. ship i always uses seed i for the ship and the
-# starting cells and seed 67 + i for the detector, so both bots get the same ship, starting cells and lostbot
+# this file runs the baseline bot and my bot on the same 1000 ships with the pool, and saves states.csv and
+# episodes.csv in the results folder and maps.npy in the data folder. ship i uses seed i for the ship and the starting
+# cells and seed 67 + i for the detector
 
 SHIPS = 1000
-MAP_EVERY = 4   # the two maps of every state are only saved for every fourth ship, all of them take too much memory
+MAP_EVERY = 4   # the maps are only saved for every fourth ship, saving all of them takes too much memory
 
 STATE_COLUMNS = ["ship", "bot", "row", "col", "moves_so_far", "readings_so_far", "moves_left", "edge_share",
                  "biggest_prob"]
 EPISODE_COLUMNS = ["ship", "bot", "moves", "readings"]
 
 
-# runs both bots on one ship and returns three lists, the rows for states.csv, the rows for episodes.csv and the
-# two maps of every state if the ship is one of the saved ones
+# takes a ship number, runs both bots on that ship, and returns three lists, the rows for states.csv, the rows for
+# episodes.csv and the two maps of every state when the ship number is a multiple of 4
 def run_ship(trial):
     ship, bot_start, lost = setup_trial(D, trial)
     state_rows = []
@@ -38,7 +38,8 @@ def run_ship(trial):
     return state_rows, episode_rows, maps
 
 
-# runs every ship with the pool, saves states.csv and episodes.csv in the results folder and maps.npy in the data folder
+# runs every ship with the pool, joins the lists of all the ships, and saves states.csv and episodes.csv in the
+# results folder and maps.npy in the data folder
 def main():
     print(f"Running {SHIPS} ships")
     with Pool() as pool:

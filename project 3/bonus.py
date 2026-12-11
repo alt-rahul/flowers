@@ -11,17 +11,15 @@ from question2 import table_group
 from search import bfs
 from simulation import ALPHA, D, MAX_ACTIONS, SEED, open_mask, setup_trial
 
-# this file is the bonus question. it splits the question 2 lookup table by the action my bot took after each state,
-# a short step to a neighbor or a long walk, which is what the model learned about the two actions from watching my
-# bot. then it checks that with a coin, at a few random detections of each test search a fair coin picks the action
-# instead of my bot, a step to the warmest neighbor or a walk to the most likely cell, and my bot takes over after that
+# this file reads states.csv and q2_table.csv, splits the question 2 table by the action my bot took after each state,
+# runs the coin experiment on the test ships with the pool, and saves the bonus tables in the results folder
 
 TRAIN_SHIPS = 800
 PICKS = 10   # how many detections where my bot steps, and how many where it walks, are picked in every test search
 
 
-# returns the action my bot took after every state of its searches, step when the next state is next to it, walk
-# when it is further away, and none for the last state of a search
+# takes the rows of states.csv, and returns a list with the action my bot took after every state, step when the next
+# state is next to it, walk when it is further away, and None for the last state of a search and for baseline states
 def my_actions(states):
     actions = []
     for i in range(len(states)):
@@ -36,8 +34,9 @@ def my_actions(states):
     return actions
 
 
-# returns the observed table, for every group of the question 2 table the number of training states and the average
-# moves left after a step and after a walk, and the walk average minus the step average
+# takes the rows of states.csv, the actions and the biggest value of every group, and returns one row for every
+# group with the number of training states and the average moves left after a step and after a walk, and the walk
+# average minus the step average
 def observed_table(states, actions, tops):
     sums = {"step": [], "walk": []}
     counts = {"step": [], "walk": []}
@@ -59,7 +58,8 @@ def observed_table(states, actions, tops):
     return table
 
 
-# returns the open neighbor of position with the most warmth, even if it is not warmer than position
+# takes the ship, the probability array and a position, and returns the open neighbor of the position with the most
+# warmth, even if it is not warmer than the position
 def warmest_neighbor(ship, prob, position):
     best = None
     best_warmth = -1
@@ -71,8 +71,9 @@ def warmest_neighbor(ship, prob, position):
     return best
 
 
-# runs my bot like run_episode in simulation.py, except that at detection number forced the coin's action is taken,
-# a step to the warmest neighbor or a walk to the most likely cell. returns the total moves of the search
+# takes the ship, the two starting cells, the seed, a detection number and an action, runs my bot like run_episode in
+# simulation.py except that at that detection it takes the given action, a step to the warmest neighbor or a walk to
+# the most likely cell, and returns the total moves of the search
 def run_forced_episode(ship, bot_start, lost, seed, forced, action):
     np.random.seed(seed)
     prob = open_mask(ship)
@@ -98,19 +99,22 @@ def run_forced_episode(ship, bot_start, lost, seed, forced, action):
     return moves
 
 
-# runs one forced search, job has the ship, the detection number, my bot's own action there, the coin's action and the
-# moves so far at that detection, and returns the job with the moves left after the coin's action added
+# takes a job, a list with the ship number, the detection number, the action of my bot there, the action of the coin,
+# the moves so far and the group, runs the forced search and returns the job with the moves left added at the end
 def run_job(job):
-    ship_number, forced, own_action, coin_action, moves_so_far, group = job
+    ship_number = job[0]
+    forced = job[1]
+    coin_action = job[3]
+    moves_so_far = job[4]
     ship, bot_start, lost = setup_trial(D, ship_number)
     moves = run_forced_episode(ship, bot_start, lost, SEED + ship_number, forced, coin_action)
-    return list(job) + [moves - moves_so_far]
+    return job + [moves - moves_so_far]
 
 
-# returns the jobs of the coin experiment, in every test search up to 10 random detections where my bot steps and
-# up to 10 where it walks, each with a fair coin for the action
+# takes the rows of states.csv, the actions and the biggest value of every group, and returns the list of jobs, in
+# every test search up to 10 random detections where my bot steps and up to 10 where it walks, each with a coin action
 def coin_jobs(states, actions, tops):
-    choices = {}   # the states of every test search where my bot steps and where it walks
+    choices = {}   # for every test ship, the states where my bot steps and the states where it walks
     for i in range(len(states)):
         if states[i][0] >= TRAIN_SHIPS and actions[i] is not None:
             if states[i][0] not in choices:
@@ -133,7 +137,7 @@ def coin_jobs(states, actions, tops):
     return jobs
 
 
-# returns the average and the standard error of the average of a list of numbers
+# takes a list of numbers, and returns their average and the standard error of the average
 def average_and_error(values):
     average = sum(values) / len(values)
     spread = 0
@@ -143,8 +147,9 @@ def average_and_error(values):
     return average, math.sqrt(spread / len(values))
 
 
-# returns one row of the summary for the detections where my bot takes own_action, how often the model prefers the
-# other action on the test searches, what the model says about walk minus step, and what the coin measured
+# takes an action of my bot, the rows of states.csv, the actions, the observed table, the coin results and the biggest
+# value of every group, and returns one row of the summary for the detections where my bot takes that action, with
+# how often the observed table prefers the other action, its average walk minus step, and what the coin measured
 def summary_row(own_action, states, actions, observed, results, tops):
     decisions = 0
     other = 0
@@ -168,8 +173,8 @@ def summary_row(own_action, states, actions, observed, results, tops):
             round(math.sqrt(walk_error ** 2 + step_error ** 2), 1)]
 
 
-# builds the observed table, runs the coin experiment on the test ships with the pool, and saves bonus_observed.csv,
-# bonus_coin.csv and bonus_summary.csv in the results folder
+# reads states.csv and q2_table.csv, builds the observed table, runs the coin jobs with the pool, and saves
+# bonus_observed.csv, bonus_coin.csv and bonus_summary.csv in the results folder
 def main():
     states = pd.read_csv("results/states.csv").values.tolist()
     tops = []   # the biggest value of every group of the question 2 table

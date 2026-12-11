@@ -12,18 +12,19 @@ import pandas as pd
 MINE_COLOR = "#4a3aa7"   # the color of my bot, the same as project 2
 
 
-# saves the current chart in the plots folder and closes it
+# takes a file name, saves the current chart with that name in the plots folder and closes it
 def save_chart(name):
     plt.savefig("plots/" + name, dpi=120, bbox_inches="tight")
     plt.close()
 
 
-# draws the average footprint picture of each bot side by side, the share of states where each cell around the
-# locatorbot is ruled out
+# takes the q1_pictures table, draws the 11 by 11 share ruled out of each bot side by side and saves footprints.png
 def plot_footprints(table):
     rows = table.values.tolist()
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.5))
-    for side, bot in enumerate(["baseline", "mine"]):
+    bots = ["baseline", "mine"]
+    for side in range(2):
+        bot = bots[side]
         picture = []
         for i in range(11):
             picture.append([0] * 11)
@@ -31,7 +32,10 @@ def plot_footprints(table):
             if name == bot:
                 picture[row_offset + 5][col_offset + 5] = share
         image = axes[side].imshow(picture, cmap="Greys", vmin=0, vmax=1)
-        axes[side].set_title(["Baseline bot", "My bot"][side])
+        if side == 0:
+            axes[side].set_title("Baseline bot")
+        else:
+            axes[side].set_title("My bot")
         axes[side].set_xticks([0, 5, 10], ["-5", "0", "5"])
         axes[side].set_yticks([0, 5, 10], ["-5", "0", "5"])
     figure.colorbar(image, ax=axes, label="Share of states where the cell is ruled out")
@@ -39,12 +43,14 @@ def plot_footprints(table):
     save_chart("footprints.png")
 
 
-# draws the 3 by 3 weights of the two filters of the hand built cnn on the top row and the trained cnn on the bottom
-# row, with every weight written in its cell
+# takes the q1_cnn_filters table, draws the 3 by 3 weights of the two filters of the hand built cnn on the top row
+# and the trained cnn on the bottom row with every weight written in its cell, and saves cnn_filters.png
 def plot_filters(table):
     rows = table.values.tolist()
     figure, axes = plt.subplots(2, 4, figsize=(12, 6.5))
-    for side, model in enumerate(["hand built", "trained"]):
+    models = ["hand built", "trained"]
+    for side in range(2):
+        model = models[side]
         panel = 0
         for number in [1, 2]:
             bias = 0
@@ -56,7 +62,7 @@ def plot_filters(table):
                 for name, filter_number, map_name, i, j, weight in rows:
                     if name == model and filter_number == number and map_name == which:
                         grid[i][j] = weight
-                biggest = 0.001
+                biggest = 0.001   # the largest absolute weight, so the colors are the same on both sides of 0
                 for line in grid:
                     for weight in line:
                         biggest = max(biggest, abs(weight))
@@ -72,15 +78,17 @@ def plot_filters(table):
     save_chart("cnn_filters.png")
 
 
-# draws the lookup table and the network made from it against the biggest probability, with the real average moves
-# left of the test states in every group as dots
+# takes the q2_curve table and the q2_table table, draws the lookup table and the network against the biggest
+# probability with the real average moves left of the test states in every group as dots, and saves q2_curve.png
 def plot_curve(curve, table):
     plt.figure(figsize=(8, 5))
     plt.plot(list(curve["biggest prob"]), list(curve["table"]), color="#9a9a9a", linewidth=3, label="lookup table")
     plt.plot(list(curve["biggest prob"]), list(curve["network"]), color=MINE_COLOR, label="network made from the table")
+    lowers = list(table["lowest biggest prob"])
+    uppers = list(table["highest biggest prob"])
     middles = []
-    for lower, upper in zip(list(table["lowest biggest prob"]), list(table["highest biggest prob"])):
-        middles.append(math.sqrt(lower * upper))   # the middle of the group on a log scale
+    for i in range(len(lowers)):
+        middles.append(math.sqrt(lowers[i] * uppers[i]))   # the middle of the group on a log scale
     plt.scatter(middles, list(table["test average"]), color="black", s=12, label="real average of the test states")
     plt.xscale("log")
     plt.xlabel("Biggest probability on the map")
@@ -90,7 +98,7 @@ def plot_curve(curve, table):
     save_chart("q2_curve.png")
 
 
-# reads the results and draws every chart
+# reads the csv files in the results folder and saves the three charts in the plots folder
 def main():
     os.makedirs("plots", exist_ok=True)
     plot_footprints(pd.read_csv("results/q1_pictures.csv"))
