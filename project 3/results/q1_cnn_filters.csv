@@ -1,0 +1,77 @@
+model,filter,map,row,col,weight
+hand built,1,ruled out,0,0,0.0
+hand built,1,ruled out,0,1,0.0
+hand built,1,ruled out,0,2,0.0
+hand built,1,ruled out,1,0,0.0
+hand built,1,ruled out,1,1,4.0
+hand built,1,ruled out,1,2,0.0
+hand built,1,ruled out,2,0,0.0
+hand built,1,ruled out,2,1,0.0
+hand built,1,ruled out,2,2,0.0
+hand built,1,possible,0,0,0.0
+hand built,1,possible,0,1,1.0
+hand built,1,possible,0,2,0.0
+hand built,1,possible,1,0,1.0
+hand built,1,possible,1,1,0.0
+hand built,1,possible,1,2,1.0
+hand built,1,possible,2,0,0.0
+hand built,1,possible,2,1,1.0
+hand built,1,possible,2,2,0.0
+hand built,1,bias,0,0,-4.0
+hand built,2,ruled out,0,0,0.0
+hand built,2,ruled out,0,1,0.0
+hand built,2,ruled out,0,2,0.0
+hand built,2,ruled out,1,0,0.0
+hand built,2,ruled out,1,1,1.0
+hand built,2,ruled out,1,2,0.0
+hand built,2,ruled out,2,0,0.0
+hand built,2,ruled out,2,1,0.0
+hand built,2,ruled out,2,2,0.0
+hand built,2,possible,0,0,0.0
+hand built,2,possible,0,1,0.0
+hand built,2,possible,0,2,0.0
+hand built,2,possible,1,0,0.0
+hand built,2,possible,1,1,0.0
+hand built,2,possible,1,2,0.0
+hand built,2,possible,2,0,0.0
+hand built,2,possible,2,1,0.0
+hand built,2,possible,2,2,0.0
+hand built,2,bias,0,0,0.0
+trained,1,ruled out,0,0,15.558
+trained,1,ruled out,0,1,11.263
+trained,1,ruled out,0,2,15.53
+trained,1,ruled out,1,0,12.536
+trained,1,ruled out,1,1,-0.715
+trained,1,ruled out,1,2,12.576
+trained,1,ruled out,2,0,13.926
+trained,1,ruled out,2,1,10.564
+trained,1,ruled out,2,2,15.607
+trained,1,possible,0,0,1.813
+trained,1,possible,0,1,-8.866
+trained,1,possible,0,2,2.623
+trained,1,possible,1,0,-8.177
+trained,1,possible,1,1,-24.918
+trained,1,possible,1,2,-9.883
+trained,1,possible,2,0,0.239
+trained,1,possible,2,1,-8.241
+trained,1,possible,2,2,-1.204
+trained,1,bias,0,0,-4.792
+trained,2,ruled out,0,0,5.481
+trained,2,ruled out,0,1,14.978
+trained,2,ruled out,0,2,2.562
+trained,2,ruled out,1,0,12.504
+trained,2,ruled out,1,1,20.866
+trained,2,ruled out,1,2,11.164
+trained,2,ruled out,2,0,-7.342
+trained,2,ruled out,2,1,11.993
+trained,2,ruled out,2,2,-11.44
+trained,2,possible,0,0,-0.193
+trained,2,possible,0,1,-0.209
+trained,2,possible,0,2,-0.223
+trained,2,possible,1,0,-0.232
+trained,2,possible,1,1,-0.171
+trained,2,possible,1,2,-0.299
+trained,2,possible,2,0,-0.227
+trained,2,possible,2,1,-0.331
+trained,2,possible,2,2,-0.184
+trained,2,bias,0,0,0.681

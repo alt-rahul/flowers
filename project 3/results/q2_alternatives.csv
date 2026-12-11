@@ -1,4 +1,0 @@
-inputs,numbers,k means train error,k means test error,linear regression train error,linear regression test error
-walking distance,1,73.9,75.4,72.7,74.4
-walking distance and spread 90,2,72.7,74.0,69.5,71.4
-all 11 summary numbers,11,73.9,75.2,69.0,71.2

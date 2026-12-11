@@ -4,153 +4,142 @@ Rahul Rajkumar. NetID: rr1437
 
 ## Introduction
 
-Before I answer each question, I will provide a brief overview of how I built this project. This codebase reuses the ship, the BFS, the type B detector and both strategies from project 2 without any changes, and as a check it gives exactly the same moves and detections as my project 2 results on the first 25 ships. The data comes from the type B detector with alpha = 0.1, since that is where my strategy had its lowest cost in project 2 (309.3 compared to 885.7 for the baseline). The two bots are:
+Before I answer each question, I will provide a brief overview of how I built this project. It reuses the ship, the BFS, the type B detector and both strategies from project 2 without changes, with alpha = 0.1, where my strategy had its lowest cost. The two bots are:
 
 - The baseline bot (the bot suggested for this task) walks to the most likely cell after every detection.
-- My bot (warmer or colder) moves to the warmest adjacent cell after every detection. If no adjacent cell is warmer, it is at the top of a hill, so it walks to the most likely cell like the baseline. I call these the long walks.
+- My bot (warmer or colder) moves to the warmest adjacent cell after every detection. If no adjacent cell is warmer, it walks to the most likely cell like the baseline. I call these the long walks.
 
-Both bots search the same 1000 ships of size 50 by 50, from the same starting cell, with the LostBot in the same cell and the same detector seed, so any difference between two episodes comes from the bot. A state is the map, the probability of every cell and the location of the LocatorBot. I record one right after every detection, since that is the only time the probabilities change, and it is also when the bot decides where to go next. This gives 99,994 states (35,716 from the baseline and 64,278 from my bot), and for each one I also save the number of moves the bot still needed to find the LostBot.
+Both bots search the same 1000 ships of size 50 by 50, with the same start, LostBot and detector seed, so any difference comes from the bot. A state is the map, the probability of every cell and the location of the LocatorBot, recorded right after every detection, since that is when the probabilities change. This gives 99,994 states (35,716 from the baseline and 64,278 from my bot), each with the moves the bot still needed to find the LostBot.
 
-Ships 0 to 799 are used for training and ships 800 to 999 are only used for testing. I split by ship and not by state, because two states from the same search are almost the same, so the test would partly be checking memory. Whenever I tuned a setting, I checked it on ships 600 to 799, which are part of the training ships, so the test ships were never used to pick anything. As per instructions, I implemented every model myself, and only used numpy for the matrix math and its eigenvalue solver.
+Ships 0 to 799 are for training and ships 800 to 999 only for testing, split by ship since two states from one search are almost the same. To pick a setting, I trained on ships 0 to 599 and checked on ships 600 to 799. Instead of using many inputs, I answered each question with one small number, then used a neural network to check if it could do better on its own. I only used numpy and PyTorch and wrote every model myself.
 
 ## Q1 - Telling the Bots Apart
 
-To answer the question directly, yes, there is a meaningful difference between the episodes, since my bot's episodes are about a third as long as the baseline's. Individual states can also be told apart, with 95.8% of the test states labeled correctly. However, the difference is not in the probabilities themselves, but in the footprints each bot leaves behind on the map.
+To answer the question directly, yes, there is a meaningful difference between the episodes, and a single state can be told apart too, with 91.3% of the test states labeled correctly by one number. The structural difference is not in where the probability is, but in the shape of the footprints each bot leaves on the map.
 
-My bot averages 285.0 moves per search (median 260) compared to 809.2 for the baseline (median 714). However, it is not better on every single search, only on 870 of the 1000 ships. It uses the detector more often (65.3 times per search compared to 36.7), but it only moves 4.4 cells between two detections, while the baseline walks 22.0.
+My bot averages 285.0 moves per search compared to 809.2 for the baseline, and 65.3 detections compared to 36.7. However, it is not better on every search, only on 870 of the 1000 ships. To describe how each bot moves, I treated every decision after a detection as a coin flip from the intro to ML lecture, a short step or a long walk. The maximum likelihood estimate of the chance of a long walk is long walks divided by decisions, like the S S F S S S F F example giving 5/8. The baseline takes a long walk 75.1% of the time (26,071 of 34,716 decisions) and my bot only 15.4% (9,728 of 63,278).
 
-A single state is very high dimensional, since a 50 by 50 ship has 2500 probabilities. To look at the raw data first, I used PCA from the unsupervised learning lecture, which finds the directions where the maps spread out the most (the eigenvectors of X transpose X), and drew every state along the first two directions.
+A single state has 2500 probabilities, and the probability sits somewhere different on every ship. So I lined up every state with the LocatorBot at the center, marked every ruled out cell (an open cell with probability 0) as 1 and every other cell as 0, and averaged the 11 by 11 window over each bot's training states. This is the same idea as averaging colors as vectors in the intro to ML lecture, and it turns thousands of states into one picture per bot.
 
-![PCA of the maps](plots/pca_maps.png)
+![Average footprints](plots/footprints.png)
 
-*This scatter plot shows the whole map of every state from every fourth ship, along its first two PCA directions.*
+*This picture shows, for each bot, how often each cell around the LocatorBot is ruled out, averaged over the training states of every fourth ship.*
 
-The two bots' states lie right on top of each other, so the raw maps do not show a difference. Also, the first two directions only hold 2.4% and 2.3% of the spread of the maps, so a map can not be summed up by a few directions. So I tried three kinds of representations, from the raw map down to a single number:
+Based on the picture, the LocatorBot's own cell is always ruled out. Its four neighbors are ruled out in about 50% of my bot's states and 37% of the baseline's, and cells 2 away in about 20% and 8%, while 5 cells away the pictures look alike. A no ping rules out the bot's cell and its four neighbors, since a ping at distance 1 is certain, so each detection leaves a cross. My bot's crosses overlap into one trail, while the baseline's are far apart. This led me to one number, the edge share:
 
-1. The raw map: the 2500 probabilities, the 11 by 11 window of probabilities around the LocatorBot (121 numbers), and the first 20 or 2 PCA directions.
-2. Eleven summary numbers that describe the probabilities compared to where the LocatorBot is, so they mean the same thing on every ship. The two most useful are the walking distance (the probability of every cell times its BFS moves from the LocatorBot, added up) and spread 90 (how many cells it takes to hold 90% of the probability). The others are spread 50, the biggest probability, the moves to the most likely cell, the possible cells, the zero cells, the share of neighbors that are zero, the neighbors' probability, the probability within 5 moves and the warmth from project 2.
-3. Footprint islands, a single number I came up with.
+$$\text{edge share} = \frac{\text{sides of ruled out cells that touch a possible cell}}{\text{number of ruled out cells}}$$
 
-Every time a bot runs the detector and does not find the LostBot, its cell drops to 0, and after a no ping its four neighbors also drop to 0, since a ping at distance 1 is certain. These zero cells are the footprints the bot leaves behind, while cells it only walks through keep their probability. I group the zero cells that touch each other into islands with the BFS from project 1, which is the same idea as the connected components in DBSCAN from the unsupervised learning lecture. Then I divide by the number of zero cells, so the number is about the shape of the footprints and not the length of the search. To make this easier to understand, let's assume a ship with every cell open, where every detection gives no ping:
+Now I'll provide an example on a ship with every cell open, where every detection gives no ping:
 
-1. My bot runs the detector at cell (5, 5). That cell and its four neighbors drop to 0, so there are 5 zero cells in 1 island.
-2. It moves to the warmest neighbor (5, 6), which is already a zero cell, and runs the detector. Its three other neighbors drop to 0, so there are 8 zero cells, still in 1 island.
-3. It moves to (5, 7) and runs the detector again, which gives 11 zero cells in 1 island, so 1 / 11 = 0.09 islands per zero cell.
-4. The baseline also starts with 5 zero cells around (5, 5), but then it walks far to the most likely cell without using the detector on the way, so each detection leaves a new, separate island. After three detections it has 15 zero cells in 3 islands, so 3 / 15 = 0.2.
-5. After a ping, only the bot's cell drops to 0. For my bot this cell still touches the trail, but for the baseline it is a new island of one cell, which pushes its number even higher.
+1. The bot runs the detector at (5, 5). That cell and its 4 neighbors are ruled out. The center touches no possible cell, and each of the 4 arms touches 3 possible cells, so the edge share is 12 / 5 = 2.4.
+2. The baseline then walks far away and leaves a second cross that does not touch the first. That gives 24 edges for 10 ruled out cells, so its edge share stays at 2.4.
+3. My bot instead steps to (5, 6) and leaves a cross that overlaps the first. Now there are 8 ruled out cells but only 14 edges, since the middle cells touch each other instead of possible cells, so the edge share drops to 14 / 8 = 1.75.
+4. After a third step to (5, 7) there are 11 ruled out cells and 16 edges, so 1.45. Every new cross in a trail adds 3 ruled out cells but only about 2 edges, so the longer the trail, the closer the edge share gets to 2 / 3.
 
-To tell the states apart, I used logistic regression from the classification models lecture:
+Over all states, the average edge share is 0.92 for the baseline and 0.50 for my bot, both lower than in the example since walls hide some edges.
 
-$$P(\text{the state is from my bot}) = \sigma(w_0 + w_1 x_1 + \dots + w_n x_n), \qquad \sigma(z) = \frac{1}{1 + e^{-z}}$$
+For the first model, I followed the soft classification in 1D notes, where a single cutoff labels everything on one side as one class. I tried every cutoff from 0.01 to 3 on the training states and the best was 0.67, so a state is labeled as my bot's when its edge share is below 0.67. I report the accuracy on each bot's states separately, since 64% of the states are my bot's, and their average makes guessing worth 50%.
 
-Each input number gets a weight, the weighted sum is squashed between 0 and 1, and a state is labeled as my bot's when the result is at least 1/2. The weights are learned with gradient descent on the binary cross entropy loss, and every input is first scaled with its training mean and standard deviation so one step size works for all of them. I tuned the step size and the number of steps on ships 600 to 799: all 9 settings I tried (step sizes 0.05, 0.5 and 2, with 200, 2000 and 5000 steps) got between 94.0% and 94.9%, so the setting barely matters, and I used a step size of 0.5 with 2000 steps. I report the accuracy on each bot's states separately, because 64% of the states are from my bot, so always guessing my bot would already get 64% of them right. The average of the two makes guessing worth 50%.
+To check whether this number is a good choice or just my guess, I used a convolutional neural network from the intro to CNNs lecture, which slides small grids of weights (filters) over a picture. The input is two 50 by 50 maps of the whole ship, the ruled out cells and the possible cells. It has one layer of 3 by 3 filters, a ReLU, average pooling over the whole map, and one weight per filter into a sigmoid, trained with gradient descent on the binary cross entropy loss (classification models lecture). The full maps of all ships did not fit in memory, so the CNN only uses every fourth ship.
 
-On the 200 test ships, logistic regression on the footprint islands and the 11 summary numbers labels 93.9% of the baseline's states and 97.6% of my bot's states correctly, an average of 95.8%. As a second and simpler model, I also tried a single cutoff on the footprint islands: a state is my bot's if it has less than 0.202 islands per zero cell (picked on the training ships). This gets 94.7% and 95.6%, an average of 95.1%, which is almost as good. To see which representation matters, I compared all of them with logistic regression on every fourth ship (200 training ships and 50 test ships), since the full maps of all 1000 ships did not fit in memory:
+First, I built the CNN by hand so that it computes the edge share exactly. It needs two filters:
 
-| Inputs | Baseline states right | My states right | Average |
-|---|---|---|---|
-| Footprint islands (1 number) | 90.2% | 95.7% | 92.9% |
-| Summary (11 numbers) | 43.9% | 86.6% | 65.3% |
-| Islands and summary (12 numbers) | 92.8% | 97.3% | 95.0% |
-| 11 by 11 window (121 numbers) | 3.3% | 97.2% | 50.3% |
-| Whole map (2500 numbers) | 68.7% | 43.7% | 56.2% |
-| PCA of the whole map (20 numbers) | 2.5% | 96.6% | 49.6% |
-| PCA of the whole map (2 numbers) | 0.0% | 100.0% | 50.0% |
+1. Filter 1 has a weight of 4 on the center of the ruled out map, 1 on the four neighbors of the possible map and a bias of -4. After the ReLU, it gives the number of possible neighbors at every ruled out cell and 0 everywhere else, so its average is the number of edges divided by 2500.
+2. Filter 2 has a weight of 1 on the center of the ruled out map, so its average is the number of ruled out cells divided by 2500.
+3. The output is above 1/2 when the first average is below 0.67 times the second, which is the same as the edge share being below 0.67.
 
-Based on the table, the footprint islands do almost all of the work, and the 11 summary numbers only add 2.1 points on top of them. However, the raw map and both smaller versions of it did not work: the window and PCA models almost always guess my bot, and the whole map only gets 56.2%. The summary numbers alone get 65.3%, but mostly by recognizing my bot's states (only 43.9% of the baseline's are right). The accuracy also depends on how far into the search the state is. The first state of every search is exactly the same for both bots, so no model can tell those apart, and with only 1 or 2 detections the model gets 68.5% of the baseline's states and 56.5% of mine right. From the 6th detection on, it gets at least 94.6% of both, since by then the footprints have formed.
+This also shows why one filter can not work, since the edge share compares two counts, and in a quick test a trained CNN with one filter labeled every state as my bot's. Then I trained the two filter network from random weights. Its result depends a lot on where it starts, so I used random restarts from the local search notes and kept the best of 5 starts on ships 600 to 799. The starts got 77.8%, 89.4%, 50.0%, 77.8% and 83.9%, so one got stuck labeling every state as my bot's.
 
-To answer directly, yes, there are three meaningful structural differences between the two bots:
+| Model | Test states | Baseline states right | My states right | Average |
+|---|---|---|---|---|
+| Edge share below 0.67 | All 200 test ships (19,717) | 92.6% | 89.9% | 91.3% |
+| Edge share below 0.67 | Every fourth test ship (4,631) | 94.1% | 90.9% | 92.5% |
+| Hand built CNN | Every fourth test ship (4,631) | 94.0% | 90.9% | 92.5% |
+| Trained CNN, best of 5 starts | Every fourth test ship (4,631) | 86.5% | 98.9% | 92.7% |
 
-1. The footprints. My bot's states have 0.104 islands per zero cell on average and the baseline's have 0.312, and the histogram below shows they barely overlap. The model gives this number a weight of -4.26, while the next biggest weight is only 0.76 (spread 90).
-2. How far the bot walks between detections, 4.4 moves for my bot and 22.0 for the baseline. A single state does not store this, but the footprints are what it leaves behind.
-3. The probabilities only differ a little. My bot's are slightly more concentrated (441 cells hold 90% of the probability on average, compared to 537) since it uses the detector more often, but the walking distance is almost the same (25.8 compared to 24.0).
+Based on the table, one number labels 91.3% of the test states correctly, compared to 50% for guessing. The hand built CNN agrees with the cutoff on every state except one whose edge share is exactly 0.67, because of rounding. The trained CNN got 92.7%, almost the same as the edge share, without ever being told about edges. However, it is more lopsided, with 98.9% of my states right but only 86.5% of the baseline's.
 
-![Footprint islands](plots/islands.png)
+![CNN filters](plots/cnn_filters.png)
 
-*This histogram shows the footprint islands per zero cell of every state, for both bots.*
+*This picture shows the two 3 by 3 filters of the hand built CNN on the top row and of the trained CNN on the bottom row, on the ruled out map and the possible map.*
 
-I think the probabilities look alike because both bots use the exact same Bayes update, so they mostly depend on where the LostBot is and how lucky the pings were, not on which bot ran the detector. The whole map probably fails because the probability sits somewhere different on every ship, so a weight on one cell means something different in every search, and PCA keeps where the probability is and not which bot made it. The window does include part of the trail, but a weighted sum can not see whether the zero cells touch each other. The footprint islands work because they are about where the bot used the detector, which is the one thing that actually depends on the bot.
+The trained filters are not the same as mine, but they measure the same thing from the other side. Its second filter is mostly a plus shape on the ruled out map, so like my filter 2, it counts ruled out cells. Its first filter has positive weights around the center of the ruled out map, strongly negative weights on the center and plus of the possible map, and a bias of -4.8, so it lights up on ruled out cells surrounded by other ruled out cells. That is the inside of a trail instead of its edge, and a trail has a lot of inside and little edge, so both networks measure the shape of the footprints.
+
+To answer directly, yes, there are two meaningful structural differences between the bots:
+
+1. How they move. My bot takes a long walk 15.4% of the time and the baseline 75.1%, which is why my bot needs about a third of the moves.
+2. The footprints. My bot's ruled out cells form trails and the baseline's form separate crosses, which one number and a CNN can both see in one state.
+
+However, the first state of every search is the same for both bots, so no model can tell those apart. I think the footprints work because they are the only part of a state that records where the bot used the detector, while both bots use the same Bayes update, so where the probability sits mostly depends on the LostBot and the pings. I think some CNN starts get stuck because a filter that outputs 0 everywhere after the ReLU gets no gradient, and with only 2 filters, losing one is enough to fail.
 
 ## Q2 - Predicting the Number of Moves
 
-To answer the question directly, yes, on average. My model predicts the moves my bot still needs with an average error of 74.0 moves on 200 ships it never saw, compared to 100.7 for always guessing the training average and 137.0 for random guesses.
+To answer the question directly, yes, on average. From one number, the biggest probability on the map, my model predicts the moves my bot still needs with an average error of 72.5 moves on 200 ships it never saw, compared to 100.7 for always guessing the training average and 137.4 for random guesses.
 
-For the features, I used two numbers, the walking distance and spread 90:
+For the feature, I used the biggest probability on the map, since it says how sure the map is about where the LostBot is. It is around 0.001 early in a search and can be above 0.2 near the end. I did not use the moves or detections so far, since they are not part of the state.
 
-$$\text{walking distance} = \sum_{\text{open cells } c} P(c) \times \text{moves from the LocatorBot to } c$$
+For the model, I used a lookup table, like binning the colors in the clustering ft. Luna notes:
 
-The idea is that the moves left are roughly the walk to the LostBot, plus extra moves for not knowing exactly where it is. Out of the 11 summary numbers, spread 90 goes along with the moves left the most on the training states (a correlation of 0.651), and the walking distance is close behind (0.629). I picked these two because they measure different things, how far away the probability is and how spread out it is. Warmth is about as strong (-0.630), but it mostly repeats the walking distance (their correlation is -0.922), and spread 50 mostly repeats spread 90 (0.977). I did not use the moves or detections so far, since they are not part of the state.
+1. Sort my bot's training states by their biggest probability.
+2. Cut them into groups of the same size.
+3. Each group predicts the average moves left of its training states, since the question asks for the average (intro to ML lecture).
+4. A new state gets the prediction of the group its biggest probability falls in.
 
-For the model, I used k means from the unsupervised learning lecture to group states that look alike, and predicted each group's average moves left. The question asks for the average number of moves, and a cluster's average is exactly that for the states in it. The steps are:
+Too few groups can not follow the data and too many memorize it, like the training and test loss curves in the intro to supervised learning lecture. On ships 600 to 799, the error went from 73.5 with 2 groups down to 66.6 with 50 and 100 groups, then up to 66.9 with 200, so I used 50 groups of about 1,030 training states. Now I'll provide an example of how one state is looked up:
 
-1. Scale both numbers with their training mean and standard deviation, so they count the same.
-2. Run k means on the 51,501 training states of my bot: start with k random states as the centers, put every state with its closest center, move each center to the average of its states, and repeat until no state changes cluster.
-3. The prediction of each cluster is the average moves left of its training states, and a new state gets the prediction of its closest center.
+1. Let's assume the map's biggest probability is 0.0019.
+2. Group 10 holds the training states with a biggest probability from 0.001858 to 0.00205, so the state falls in group 10.
+3. The prediction is the average moves left of those 1,024 training states, 235.7 moves.
+4. The 282 test states in the same group needed 238.6 moves on average, so for this group the prediction is off by 2.9.
 
-To pick k, I used the elbow method from the same lecture on the training states. Going from 1 to 4 clusters cuts the average distance to the centers from 1.27 to 0.41, but going all the way to 50 only cuts it to 0.12, so I used 4 clusters. Now I'll provide an example, using my bot's state after its 10th detection on test ship 850:
+I also turned the table into a neural network with one hidden layer (intro to NNs lecture). The quadratic sigmoid experiment notes build a curve by adding scaled sigmoids:
 
-1. Its walking distance is 16.03 moves, and 379 cells hold 90% of the probability.
-2. Scaled with the training means (25.74 and 440.44) and standard deviations (17.72 and 406.09), this is (-0.55, -0.15).
-3. Its distances to the 4 centers are 0.79, 0.51, 1.79 and 2.63, so cluster 2 is the closest.
-4. The prediction is cluster 2's average, 142.6 moves. My bot actually needed 165.
+$$F(x) = a\,\sigma(bx + c) + d\,\sigma(ex + f) + g$$
 
-To check these choices, I also ran k means with 4 clusters on other inputs, and linear regression from the intro to supervised learning lecture, which finds the straight line formula with the smallest squared error. The table gives the average error (mean absolute error) of every prediction on the 12,777 test states of my bot:
+The table is a staircase, and each step is one sigmoid, so the network has 49 sigmoids, one per step between the 50 groups. Each sits at the top of the lower group, scaled by the jump between the two averages, and the constant is the first average. The input is the log of the biggest probability, which spreads the groups out more evenly. I fine tuned it with 300 steps of gradient descent on the mean squared error, and also trained the same network from random weights for 3000 steps.
 
-| Prediction | Average error (moves) |
-|---|---|
-| Random guess (the moves left of a random training state) | 137.0 |
-| The average moves left of the training states | 100.7 |
-| k means with 4 clusters, walking distance only | 75.4 |
-| **k means with 4 clusters, walking distance and spread 90 (my model)** | **74.0** |
-| k means with 4 clusters, all 11 summary numbers | 75.2 |
-| k means with 50 clusters, walking distance and spread 90 | 71.2 |
-| Linear regression, walking distance and spread 90 | 71.4 |
+| Prediction | Train error (moves) | Test error (moves) |
+|---|---|---|
+| Random guess (the moves left of a random training state) | 138.6 | 137.4 |
+| Average moves left of the training states | 102.2 | 100.7 |
+| **Lookup table with 50 groups (my model)** | **70.8** | **72.5** |
+| Network made from the table, no training | 70.7 | 72.5 |
+| Network made from the table, after 300 steps | 70.7 | 72.5 |
+| Same network from a random start, after 3000 steps | 70.7 | 72.5 |
 
-Based on the table, the model did learn something meaningful about the relationships in the data, since its error is 46% smaller than random guesses and 27% smaller than always guessing the average. It also generalizes well, since on the training ships its error is 72.7, only 1.3 moves less than on ships it never saw. Adding spread 90 to the walking distance helps, but adding the other 9 numbers makes it a bit worse, so two numbers are enough. However, linear regression (moves left = 2.09 x walking distance + 0.138 x spread 90 + 29.8) and 50 clusters are slightly better. I kept 4 clusters anyway, because that is where the elbow is, the gain is only about 3 moves, and with 4 clusters every prediction can be checked against the real average of its test states:
+Based on the table, the model did learn something meaningful, since its error is 47% smaller than random guesses and 28% smaller than guessing the average. It also generalizes well, since its training error is 70.8, only 1.7 moves less than on ships it never saw. However, the network did not beat the table. It starts at the table's error, gradient descent does not lower it, and from random weights it needs 3000 steps to end up in the same place.
 
-![Clusters](plots/clusters.png)
+![Table and network](plots/q2_curve.png)
 
-*This bar chart shows each cluster's prediction next to the real average moves left of the test states in it.*
+*This line plot shows the lookup table, the network made from it, and the real average moves left of the test states in each group, against the biggest probability on a log scale.*
 
-For three of the four clusters, the prediction is within 3.6 moves of the real average on the test states, and cluster 3 is off by 16. The error can not get close to 0, because from the same state the LostBot could be in many cells and the pings are random, so my bot might need 20 moves or 400, and a model can only predict the average. I think these two numbers work because a search ends with a walk to the LostBot, and the more spread out the probability is, the more of the ship the bot has to check first. Cluster 3 is probably off by more because its states have a big spread, so they are mostly early in a search, where the moves left vary the most.
+The prediction is within 10 moves of the real test average in 35 of the 50 groups, and the biggest gap is 22.6 moves, in group 7 (268.6 predicted and 246.0 real). The error can not get close to 0, because from the same map the LostBot could be in many cells and the pings are random, so a model can only predict the average. I think one number works because a search ends once the map is sure about one cell, so how sure the map is says how far along the search is. I think the network does not help because with one input, the table already gives the average of every small range, and the leftover error is the randomness of the search itself.
 
 ## Bonus - A Better Action?
 
-To answer the question directly, yes, at the long walks. When my bot has no warmer neighbor and walks to the most likely cell, the model predicts that a different cell needs fewer moves 86% of the time (2054 of 2386 long walks), and following it saved 84.3 moves per search on the 200 test ships. When the model picks at every step, it wants a different action about half the time, but following it does not help.
+To answer the question directly, yes. At almost every long walk, my model predicts that a short step to the warmest neighbor would need fewer moves than walking to the most likely cell, and when I tested this, the step really did need about 14 fewer moves. At every other detection, the model agrees with what my bot already does.
 
-This is one step of policy improvement from the MDP lecture: the best action is the one with the best immediate result plus the expected utility U of where it leads. The question 2 model is U for my bot, and since moves are a cost, the best action has the smallest total. For walking to cell x and running the detector there:
+The question 2 model only looks at a state, so to ask it about actions I used the question from the intro to ML lecture, "In state x, you can take action a or b, can we solve an MDP from just observations?". I split every group of the lookup table by what my bot did right after the state: a step, when it moved to a cell next to it, or a walk, when it moved further. Now every group has two averages, the moves left after a step and after a walk, and the walk average minus the step average is what the model predicts about the two actions. Now I'll provide an example, using group 25 of the table:
 
-$$\text{predicted moves}(x) = \text{moves to } x + P(\text{ping at } x)\, U(\text{after a ping}) + P(\text{no ping at } x)\, U(\text{after no ping})$$
+1. Its states have a biggest probability between 0.0084 and 0.0094.
+2. My bot stepped after 879 of its training states, and they had 131.1 moves left on average.
+3. It walked after 149 of them, and they had 134.1 moves left on average.
+4. So in this group, the model predicts that a walk needs 3.0 more moves than a step.
 
-If the LostBot is in x, no moves are left. The chance of a ping is the warmth of x from project 2 minus the chance the LostBot is in x, and the state after each detection comes from the project 2 update. At every long walk, the model scores my bot's choice and the most likely cells, and walks to the one with the smallest total. For example, on test ship 801 after my bot's 141st detection:
+In 49 of the 50 groups, the states followed by a walk had more moves left, by up to 104.7 moves. So at a long walk, the model predicts that a step would have been better. On the 200 test ships, my bot made 1924 long walks, and the model prefers a step at 1871 of them. At my bot's 10653 steps, the model prefers a walk only 222 times.
 
-1. My bot has no warmer neighbor, so it wants to walk to the most likely cell (4, 23), with probability 0.288. It is diagonally next to the LocatorBot, but a wall is in the way, so it is 26 moves away.
-2. The second most likely cell (1, 25) has probability 0.185 and is only 3 moves away.
-3. After a detection at either cell, the model predicts 61.2 more moves (the first cluster) unless the LostBot is found. So (4, 23) scores 26 + (1 - 0.288) x 61.2 = 69.6, and (1, 25) scores 3 + (1 - 0.185) x 61.2 = 52.9.
-4. The next best cells score 59.0 and 62.2, so the model walks to (1, 25).
+However, the model only watched my bot, and the intervene notes show that seeing something happen is not the same as forcing it: seeing that X3 is false also tells us about X1, but forcing X3 to be false does not. Here, my bot only walks when no neighbor is warmer, which means it is stuck on a hill top where the LostBot is not, so the states before a walk might just be worse states, and the walk might not be the reason they need more moves. So the prediction could be wrong.
 
-It seems counter intuitive at first to skip the most likely cell, but the second most likely cell is almost as good and saves 23 moves of walking. How many of the most likely cells the model compares is a setting, so I tuned it on ships 600 to 799:
+To verify it, I forced the action with a coin. In every test search, I picked up to 10 random detections where my bot steps and up to 10 where it walks, and for each one I ran the search again with the same ship, start, LostBot and detector seed. At the picked detection, a fair coin chose the action, a step to the warmest neighbor or a walk to the most likely cell, and after that my bot took over again. Since the coin decides the action and not the state, being stuck no longer decides whether the bot walks, which is the forcing from the intervene notes. As a check, when the coin picked the same action as my bot, the search matched the original in 1714 of 1741 runs. The other 27 are detections where the most likely cell happened to be next door, so my bot's walk counted as a step.
 
-![Bonus tuning](plots/bonus_tuning.png)
+| | Where my bot steps | Where my bot walks |
+|---|---|---|
+| Coin searches | 1984 | 1530 |
+| Model says, walk minus step | 17.9 | 14.5 |
+| Moves left after a forced walk | 148.8 (986 searches) | 131.7 (743 searches) |
+| Moves left after a forced step | 124.8 (998 searches) | 117.4 (787 searches) |
+| Measured walk minus step (standard error) | 23.9 (5.7) | 14.2 (6.0) |
 
-*This line plot shows the moves saved per search at the long walks, for each number of most likely cells the model compares.*
+Based on the table, the model's prediction held up. Where my bot walks, forcing a step instead saved 14.2 moves, which is 2.4 standard errors away from 0 and almost exactly the 14.5 the model predicted. Where my bot steps, stepping was also better than walking, by 23.9 moves, so my bot already picks the better action there. However, this is the saving from changing one decision. After a forced step, the bot is often still stuck and walks at the next detection anyway, so I did not test a bot that never walks.
 
-Comparing only 2 cells saves 7.0 moves per search, but the savings grow with more cells and level off after 40 (72.2 with 40 and 73.8 with 80), so I used 80. More cells give the model more chances to find a close cell that is almost as likely as the far one.
-
-A prediction is only a prediction, so to verify it I ran my normal bot and the model bot on the same 200 test ships, with the same starting cells, LostBot and detector seed, and compared them ship by ship. I also let the model pick after every detection (comparing my bot's choice, the neighbors and the 5 most likely cells), once with the 4 cluster model and once with a 50 cluster model.
-
-| | My bot | Model at long walks | Model at every step | Every step, 50 clusters |
-|---|---|---|---|---|
-| Average moves | 285.5 | 201.2 | 372.6 | 252.4 |
-| Average detections | 64.9 | 71.0 | 270.1 | 159.8 |
-| Average cost (moves + 1/2 detections) | 317.9 | 236.6 | 507.6 | 332.3 |
-| Moves saved per ship (standard error) | | 84.3 (9.7) | -87.1 (33.9) | 33.1 (24.2) |
-| Ships with fewer moves, more moves | | 149, 49 | 98, 102 | 126, 74 |
-
-At the long walks, the model saved 84.3 moves per search, which is almost 9 standard errors away from 0, so it is not luck. It used a few more detections (71.0 compared to 64.9), but it is still cheaper with the project 2 cost (236.6 compared to 317.9). However, it is not better on every single search, only on 149 of the 200 ships. At every step, the 4 cluster model used 87.1 more moves and about four times the detections. The 50 cluster model saved 33.1 moves, but that is less than 1.4 standard errors from 0, so it could be luck, and it used about 2.5 times the detections, so its cost is worse (332.3 compared to 317.9).
-
-I think the long walks improve because my bot always walks to the single most likely cell no matter how far away it is, while near the end of a search the top few cells often have similar probabilities, so a closer one is almost as good. The model's long walks were 8.3 moves shorter on average (12.0 compared to 20.3). It is still worse on 49 ships, probably because with only 4 predictions, a farther cell sometimes wins just because a detection there could move the state into a cluster with a smaller average. The model at every step fails for three reasons:
-
-1. The model is the average for my bot's own policy, so it is only fair if the bot goes back to acting like my bot after the change. When the model picks every step, the bot never acts like my bot again.
-2. With only 4 clusters, one step almost never changes the prediction, so the cheapest option is to barely move (1.4 moves per choice on average). The 50 cluster model fixes the extra moves, but it still barely moves (1.6).
-3. The model only counts moves, and detections do not count as moves, so it keeps using the detector in the same area instead of walking.
+I think a step beats a long walk because the walk spends about 20 moves before the next detection, while a step gets a new detection after 1 move, and with alpha = 0.1 a detection still says a lot about cells 10 or 20 moves away, so the bot can learn where to go before walking there. I also think the confounding turned out to be small because the biggest probability already says how far along the search is, so within one group, the states where my bot walks are not worse than the states where it steps (117.4 compared to 124.8 moves left after the same forced step). The next thing I would test is a version of my bot that never takes a long walk, over whole searches.

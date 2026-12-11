@@ -1,4 +1,5 @@
 import math
+import random
 from multiprocessing import Pool
 
 import numpy as np
@@ -6,218 +7,194 @@ import pandas as pd
 
 import strategies
 from detector import type_b_ping, update_type_b
-from features import spread, walking_distance
-from models import cluster_averages, k_means, nearest_center
-from question2 import CLUSTERS, KMEANS_SEED, TRAIN_SHIPS, load_states, point_stats, scale_points
-from search import bfs, map_distance
-from simulation import ALPHA, D, MAX_ACTIONS, SEED, open_mask, run_episode, setup_trial
+from question2 import table_group
+from search import bfs
+from simulation import ALPHA, D, MAX_ACTIONS, SEED, open_mask, setup_trial
 
-# this file is the bonus question, it uses the question 2 model to check if a different action than the one my bot
-# picks needs fewer moves. my bot only walks far when none of its neighbors is warmer, and then it walks to the most
-# likely cell. at those long walks the model compares my bots choice with the most likely cells and walks to the one
-# it predicts needs the fewest moves. the number of cells it compares is tuned on training ships 600 to 799. to check
-# the prediction, my normal bot and the model bot search the same 200 test ships with the same seeds. it is also run
-# with the model picking after every reading, once with the question 2 model and once with a model with more clusters
+# this file is the bonus question. it splits the question 2 lookup table by the action my bot took after each state,
+# a short step to a neighbor or a long walk, which is what the model learned about the two actions from watching my
+# bot. then it checks that with a coin, at a few random detections of each test search a fair coin picks the action
+# instead of my bot, a step to the warmest neighbor or a walk to the most likely cell, and my bot takes over after that
 
-CHOICE_COUNTS = [2, 5, 10, 20, 40, 80]   # how many of the most likely cells the model compares at a long walk
-EVERY_STEP_CHOICES = 5   # how many of the most likely cells the model compares when it picks after every reading
-BIG_CLUSTERS = 50        # the clusters of the bigger model, to see if picking every step works with more predictions
-TUNE_SHIPS = range(600, TRAIN_SHIPS)   # the training ships used to pick the number of cells
-TEST_SHIPS = range(TRAIN_SHIPS, 1000)
+TRAIN_SHIPS = 800
+PICKS = 10   # how many detections where my bot steps, and how many where it walks, are picked in every test search
 
 
-# returns a question 2 model with this many clusters, the centers and averages of the clusters and the means and
-# standard deviations used to scale. with the clusters from question2.py and the same seed it is the exact same model
-def build_model(clusters):
-    train_points, train_moves, test_points, test_moves = load_states()
-    means, stds = point_stats(train_points)
-    centers, labels = k_means(scale_points(train_points, means, stds), clusters, KMEANS_SEED)
-    averages = cluster_averages(labels, train_moves, clusters)
-    return [centers, averages, means, stds]
+# returns the action my bot took after every state of its searches, step when the next state is next to it, walk
+# when it is further away, and none for the last state of a search
+def my_actions(states):
+    actions = []
+    for i in range(len(states)):
+        row = states[i]
+        action = None
+        if row[1] == "mine" and i + 1 < len(states) and states[i + 1][0] == row[0] and states[i + 1][1] == "mine":
+            if abs(states[i + 1][2] - row[2]) + abs(states[i + 1][3] - row[3]) > 1:
+                action = "walk"
+            else:
+                action = "step"
+        actions.append(action)
+    return actions
 
 
-# returns the moves left the model predicts for my bot when the locatorbot is at position with these probabilities
-def predicted_moves(ship, prob, position, model):
-    centers, averages, means, stds = model
-    dist = map_distance(ship, [position], set())
-    point = ((walking_distance(prob, dist) - means[0]) / stds[0], (spread(prob, 0.9) - means[1]) / stds[1])
-    return averages[nearest_center(point, centers)]
+# returns the observed table, for every group of the question 2 table the number of training states and the average
+# moves left after a step and after a walk, and the walk average minus the step average
+def observed_table(states, actions, tops):
+    sums = {"step": [], "walk": []}
+    counts = {"step": [], "walk": []}
+    for group in range(len(tops)):
+        for action in ["step", "walk"]:
+            sums[action].append(0)
+            counts[action].append(0)
+    for i in range(len(states)):
+        if actions[i] is not None and states[i][0] < TRAIN_SHIPS:
+            group = table_group(tops, states[i][8])
+            sums[actions[i]][group] += states[i][6]
+            counts[actions[i]][group] += 1
+    table = []
+    for group in range(len(tops)):
+        step_average = sums["step"][group] / counts["step"][group]
+        walk_average = sums["walk"][group] / counts["walk"][group]
+        table.append([group + 1, counts["step"][group], round(step_average, 1), counts["walk"][group],
+                      round(walk_average, 1), round(walk_average - step_average, 1)])
+    return table
 
 
-# returns the predicted moves for walking from position to cell, running the detector there and then searching like
-# my bot. found is the chance the lostbot is in cell, then no moves are left. warmth from project 2 minus found is the
-# chance of a ping and one minus warmth is the chance of no ping, and each one is multiplied by the prediction for
-# the probabilities after that reading
-def predicted_total(ship, prob, position, cell, model):
-    walk = len(bfs(ship, position, cell, set())) - 1
-    found = prob[cell[0]][cell[1]]
-    heat = strategies.warmth(prob, cell, ALPHA)
-    total = walk
-    if heat - found > 1e-12:   # skips a reading that can not happen, its probabilities would be divided by zero
-        total += (heat - found) * predicted_moves(ship, update_type_b(prob, cell, True, ALPHA), cell, model)
-    if 1 - heat > 1e-12:
-        total += (1 - heat) * predicted_moves(ship, update_type_b(prob, cell, False, ALPHA), cell, model)
-    return total
-
-
-# returns a list of the most likely cells, at most count of them, starting with the biggest probability
-def likeliest_cells(prob, count):
-    cells = []
-    for row in range(len(prob)):
-        for col in range(len(prob)):
-            if prob[row][col] > 0:
-                cells.append((prob[row][col], (row, col)))
-    cells.sort(reverse=True)
-    best = []
-    for i in range(min(count, len(cells))):
-        best.append(cells[i][1])
+# returns the open neighbor of position with the most warmth, even if it is not warmer than position
+def warmest_neighbor(ship, prob, position):
+    best = None
+    best_warmth = -1
+    for cell in ship.neighbors(position):
+        cell_warmth = strategies.warmth(prob, cell, ALPHA)
+        if cell_warmth > best_warmth:
+            best = cell
+            best_warmth = cell_warmth
     return best
 
 
-# runs one search like run_episode with my bot, except that the model picks the target. when every_step is false the
-# model only picks at long walks and compares the choices most likely cells, when it is true it picks after every
-# reading and also compares the neighbors. returns the moves, the readings, how many times the model picked, how many
-# of those it changed, and the total moves of the walks my bot would have taken and of the walks the model took
-def run_model_episode(ship, bot_start, lost, seed, model, every_step, choices):
+# runs my bot like run_episode in simulation.py, except that at detection number forced the coin's action is taken,
+# a step to the warmest neighbor or a walk to the most likely cell. returns the total moves of the search
+def run_forced_episode(ship, bot_start, lost, seed, forced, action):
     np.random.seed(seed)
     prob = open_mask(ship)
     prob = prob / prob.sum()
     position = bot_start
     moves = 0
     readings = 0
-    decisions = 0
-    changed = 0
-    my_walks = 0
-    model_walks = 0
-
     while moves + readings < MAX_ACTIONS:
         readings += 1
         if position == lost:
             break
         ping = type_b_ping(position, lost, ALPHA)
         prob = update_type_b(prob, position, ping, ALPHA)
-
-        target = strategies.my_b(ship, prob, position, ALPHA)
-        if every_step or target not in ship.neighbors(position):   # at a long walk my bot walks to a cell further away
-            decisions += 1
-            options = likeliest_cells(prob, choices)
-            if every_step:
-                for cell in ship.neighbors(position):
-                    options.append(cell)
-            best = target
-            best_total = predicted_total(ship, prob, position, target, model)
-            for cell in options:
-                total = predicted_total(ship, prob, position, cell, model)
-                if total < best_total:
-                    best = cell
-                    best_total = total
-            if best != target:
-                changed += 1
-            my_walks += len(bfs(ship, position, target, set())) - 1
-            model_walks += len(bfs(ship, position, best, set())) - 1
-            target = best
-
+        if readings == forced and action == "step":
+            target = warmest_neighbor(ship, prob, position)
+        elif readings == forced and action == "walk":
+            target = strategies.baseline_b(ship, prob, position)
+        else:
+            target = strategies.my_b(ship, prob, position, ALPHA)
         path = bfs(ship, position, target, set())
         moves += len(path) - 1
         position = target
-
-    return moves, readings, decisions, changed, my_walks, model_walks
-
-
-# runs my normal bot and the model bot on one ship and returns one row for bonus.csv
-def run_ship(job):
-    trial, model, every_step, choices = job
-    ship, bot_start, lost = setup_trial(D, trial)
-    states, moves, readings = run_episode(ship, bot_start, lost, "mine", SEED + trial)
-    result = run_model_episode(ship, bot_start, lost, SEED + trial, model, every_step, choices)
-    row = [trial, every_step, moves, readings]
-    for value in result:
-        row.append(value)
-    return row
+    return moves
 
 
-# runs my normal bot and the model bot on every ship in ships at the same time and returns their rows
-def run_setting(pool, ships, model, every_step, choices):
+# runs one forced search, job has the ship, the detection number, my bot's own action there, the coin's action and the
+# moves so far at that detection, and returns the job with the moves left after the coin's action added
+def run_job(job):
+    ship_number, forced, own_action, coin_action, moves_so_far, group = job
+    ship, bot_start, lost = setup_trial(D, ship_number)
+    moves = run_forced_episode(ship, bot_start, lost, SEED + ship_number, forced, coin_action)
+    return list(job) + [moves - moves_so_far]
+
+
+# returns the jobs of the coin experiment, in every test search up to 10 random detections where my bot steps and
+# up to 10 where it walks, each with a fair coin for the action
+def coin_jobs(states, actions, tops):
+    choices = {}   # the states of every test search where my bot steps and where it walks
+    for i in range(len(states)):
+        if states[i][0] >= TRAIN_SHIPS and actions[i] is not None:
+            if states[i][0] not in choices:
+                choices[states[i][0]] = {"step": [], "walk": []}
+            choices[states[i][0]][actions[i]].append(i)
     jobs = []
-    for trial in ships:
-        jobs.append((trial, model, every_step, choices))
-    return pool.map(run_ship, jobs)
+    for ship_number in range(TRAIN_SHIPS, 1000):
+        coin = random.Random(ship_number)
+        for own_action in ["step", "walk"]:
+            picked = choices[ship_number][own_action]
+            if len(picked) > PICKS:
+                picked = coin.sample(picked, PICKS)
+            for i in picked:
+                if coin.random() < 0.5:
+                    coin_action = "walk"
+                else:
+                    coin_action = "step"
+                jobs.append([ship_number, states[i][5], own_action, coin_action, states[i][4],
+                             table_group(tops, states[i][8])])
+    return jobs
 
 
-# returns one column of the summary table, the averages and the comparison of my bot and the model bot over rows
-def summarize(rows):
-    ships = len(rows)
-    totals = [0, 0, 0, 0, 0, 0, 0, 0]   # the sum of every column after ship and every_step
-    savings = []
-    better = 0
-    worse = 0
-    for row in rows:
-        for j in range(8):
-            totals[j] += row[j + 2]
-        savings.append(row[2] - row[4])
-        if row[4] < row[2]:
-            better += 1
-        elif row[4] > row[2]:
-            worse += 1
-    average_saving = sum(savings) / ships
-    squares = 0
-    for saving in savings:
-        squares += (saving - average_saving) ** 2
-    standard_error = (squares / (ships - 1)) ** 0.5 / ships ** 0.5
-    return [round(totals[0] / ships, 1), round(totals[2] / ships, 1),
-            round(totals[1] / ships, 1), round(totals[3] / ships, 1),
-            round((totals[0] + 0.5 * totals[1]) / ships, 1), round((totals[2] + 0.5 * totals[3]) / ships, 1),
-            round(average_saving, 1), round(standard_error, 1), better, worse,
-            f"{totals[5]} of {totals[4]}", round(totals[6] / totals[4], 1), round(totals[7] / totals[4], 1)]
+# returns the average and the standard error of the average of a list of numbers
+def average_and_error(values):
+    average = sum(values) / len(values)
+    spread = 0
+    for value in values:
+        spread += (value - average) ** 2
+    spread = spread / (len(values) - 1)
+    return average, math.sqrt(spread / len(values))
 
 
-# tunes the number of cells on ships 600 to 799, then runs the test ships with the best number at long walks and
-# with the model picking every step, with both models. saves every test ship in bonus.csv, the tuning in
-# bonus_tuning.csv and the summary in bonus_summary.csv in the results folder
+# returns one row of the summary for the detections where my bot takes own_action, how often the model prefers the
+# other action on the test searches, what the model says about walk minus step, and what the coin measured
+def summary_row(own_action, states, actions, observed, results, tops):
+    decisions = 0
+    other = 0
+    for i in range(len(states)):
+        if actions[i] == own_action and states[i][0] >= TRAIN_SHIPS:
+            decisions += 1
+            difference = observed[table_group(tops, states[i][8])][5]
+            if (own_action == "walk" and difference > 0) or (own_action == "step" and difference < 0):
+                other += 1
+    said = 0
+    lefts = {"step": [], "walk": []}
+    for row in results:
+        if row[2] == own_action:
+            said += observed[row[5]][5]
+            lefts[row[3]].append(row[6])
+    walk_average, walk_error = average_and_error(lefts["walk"])
+    step_average, step_error = average_and_error(lefts["step"])
+    return [own_action, decisions, other, len(lefts["walk"]) + len(lefts["step"]),
+            round(said / (len(lefts["walk"]) + len(lefts["step"])), 1), len(lefts["walk"]), round(walk_average, 1),
+            len(lefts["step"]), round(step_average, 1), round(walk_average - step_average, 1),
+            round(math.sqrt(walk_error ** 2 + step_error ** 2), 1)]
+
+
+# builds the observed table, runs the coin experiment on the test ships with the pool, and saves bonus_observed.csv,
+# bonus_coin.csv and bonus_summary.csv in the results folder
 def main():
-    names = ["average moves of my bot", "average moves with the model", "average readings of my bot",
-             "average readings with the model", "average cost of my bot", "average cost with the model",
-             "moves saved per ship", "standard error of the moves saved", "ships where the model used fewer moves",
-             "ships where the model used more moves", "times the model changed my bots target",
-             "average moves of the walk my bot picked", "average moves of the walk the model picked"]
-    model = build_model(CLUSTERS)
+    states = pd.read_csv("results/states.csv").values.tolist()
+    tops = []   # the biggest value of every group of the question 2 table
+    for row in pd.read_csv("results/q2_table.csv").values.tolist():
+        tops.append(row[2])
+    actions = my_actions(states)
+    observed = observed_table(states, actions, tops)
+    pd.DataFrame(observed, columns=["group", "step states", "step average", "walk states", "walk average",
+                                    "walk minus step"]).to_csv("results/bonus_observed.csv", index=False)
+
+    jobs = coin_jobs(states, actions, tops)
+    print(f"Running {len(jobs)} coin searches")
     with Pool() as pool:
-        tuning = []
-        best_choices = CHOICE_COUNTS[0]
-        best_saving = -math.inf
-        for choices in CHOICE_COUNTS:
-            column = summarize(run_setting(pool, TUNE_SHIPS, model, False, choices))
-            tuning.append([choices] + column)
-            print(choices, column)
-            if column[6] > best_saving:   # the number of cells that saves the most moves is kept
-                best_choices = choices
-                best_saving = column[6]
-        pd.DataFrame(tuning, columns=["cells compared"] + names).to_csv("results/bonus_tuning.csv", index=False)
+        results = pool.map(run_job, jobs)
+    pd.DataFrame(results, columns=["ship", "detection", "my action", "coin action", "moves so far", "group",
+                                   "moves left"]).to_csv("results/bonus_coin.csv", index=False)
 
-        long_walk_rows = run_setting(pool, TEST_SHIPS, model, False, best_choices)
-        every_step_rows = run_setting(pool, TEST_SHIPS, model, True, EVERY_STEP_CHOICES)
-        big_model = build_model(BIG_CLUSTERS)
-        big_rows = run_setting(pool, TEST_SHIPS, big_model, True, EVERY_STEP_CHOICES)
-
-    saved = []
-    for setting, rows in [["long walks", long_walk_rows], ["every step", every_step_rows],
-                          [f"every step with {BIG_CLUSTERS} clusters", big_rows]]:
-        for row in rows:
-            saved.append([setting] + row)
-    pd.DataFrame(saved, columns=["setting", "ship", "every step", "moves", "readings", "model moves",
-                                 "model readings", "model picks", "changed", "my walks", "model walks"]).to_csv(
-        "results/bonus.csv", index=False)
-
-    long_walk_column = summarize(long_walk_rows)
-    every_step_column = summarize(every_step_rows)
-    big_column = summarize(big_rows)
-    summary = [["most likely cells compared", best_choices, EVERY_STEP_CHOICES, EVERY_STEP_CHOICES]]
-    for i in range(len(names)):
-        summary.append([names[i], long_walk_column[i], every_step_column[i], big_column[i]])
-        print(summary[i + 1])
-    pd.DataFrame(summary, columns=["", "model at long walks", "model at every step",
-                                   f"model at every step with {BIG_CLUSTERS} clusters"]).to_csv(
-        "results/bonus_summary.csv", index=False)
+    summary = []
+    for own_action in ["step", "walk"]:
+        summary.append(summary_row(own_action, states, actions, observed, results, tops))
+    pd.DataFrame(summary, columns=["where my bot would", "test decisions", "model prefers the other action",
+                                   "coin searches", "model says walk minus step", "coin walks", "moves left after walk",
+                                   "coin steps", "moves left after step", "measured walk minus step",
+                                   "standard error"]).to_csv("results/bonus_summary.csv", index=False)
+    print(pd.DataFrame(summary).to_string())
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
-prediction,mean absolute error
-random guess,137.0
-average of the training states,100.7
-k means clusters on the training states,72.7
-k means clusters on the test states,74.0
+prediction,train error,test error
+random guess,138.6,137.4
+average of the training states,102.2,100.7
+lookup table with 50 groups,70.8,72.5
+"network made from the table, no training",70.7,72.5
+"network made from the table, after 300 steps",70.7,72.5
+"same network from a random start, after 3000 steps",70.7,72.5
