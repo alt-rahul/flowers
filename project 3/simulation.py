@@ -5,18 +5,18 @@ from detector import type_b_ping, update_type_b
 from search import bfs
 from ship import generate_ship
 
-# this file runs the type B searches from project 2 and records a state right after every detector use, a state is
-# the probabilities, the locatorbot's position and the moves and detector uses so far. setup_trial and open_mask are
-# copied from the project 2 simulation.py
+# this file runs the type B searches from project 2 and records a state right after every detector use where a state is
+# the probabilities and the position of the locatorbot. also the moves and detector uses so far. setup trial and open
+# mask are copied from the project 2 simulation file
 
 D = 50
 ALPHA = 0.1   # the alpha where my type B strategy had the lowest average cost in project 2
-SEED = 67     # same seed as project 2, so search i uses seed 67 + i and gives the same moves as in project 2
-MAX_ACTIONS = 100000   # a safety limit on moves plus readings, same as project 2
+SEED = 67     # same seed as project 2 so search i uses seed 67 + i and gives the same moves as in project 2
+MAX_ACTIONS = 100000   # a safety limit on moves plus readings same as project 2
 
 
-# builds the ship with the trials seed, shuffles the open cells and returns the ship, the first cell for the
-# locatorbot and the next one for the lostbot
+# builds the ship with the trials seed shuffles the open cells and returns the ship and the first cell for the
+# locatorbot. also the next cell for the lostbot
 def setup_trial(D, seed):
     ship = generate_ship(D, seed)
     cells = ship.open_cells()
@@ -34,19 +34,17 @@ def open_mask(ship):
     return mask
 
 
-# returns the cell the strategy picks next, baseline is the bot from the project and mine is my warmer colder bot
+# returns the cell the strategy picks next baseline is the bot from the project and mine is my warmer colder bot
 def pick_target(ship, prob, position, strategy):
     if strategy == "baseline":
         return strategies.baseline_b(ship, prob, position)
     return strategies.my_b(ship, prob, position, ALPHA)
 
 
-# runs one type B search and returns the list of states, the total moves and the total readings. every loop does
-# the following things, the same way as run_search in project 2:
-# 1. runs the detector where the locatorbot is, and stops if it is in the lostbot cell
-# 2. updates the probabilities with the reading and saves the state
-# 3. picks the next cell and walks there with bfs
-# each state is a list of the probabilities, the position, the moves so far and the readings so far
+# runs one type B search and returns the list of states and the total moves. also the total readings. every loop runs
+# the detector where the locatorbot is and stops if it is in the lostbot cell. also it updates the probabilities with
+# the reading and saves the state. also it picks the next cell and walks there with bfs the same way as run search in
+# project 2. each state is a list of the probabilities and the position. also the moves so far and the readings so far
 def run_episode(ship, bot_start, lost, strategy, seed):
     np.random.seed(seed)
     prob = open_mask(ship)
@@ -61,7 +59,7 @@ def run_episode(ship, bot_start, lost, strategy, seed):
         if position == lost:
             break
         ping = type_b_ping(position, lost, ALPHA)
-        prob = update_type_b(prob, position, ping, ALPHA)   # this makes a new array, so the saved one never changes
+        prob = update_type_b(prob, position, ping, ALPHA)   # this makes a new array so the saved one never changes
         states.append([prob, position, moves, readings])
 
         target = pick_target(ship, prob, position, strategy)
