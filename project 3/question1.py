@@ -6,9 +6,9 @@ import torch
 
 from generate import MAP_EVERY
 
-# this file reads the states file and the episodes file. it also reads the maps file. it saves the question 1 tables in
-# the results folder. ships 0 to 799 are for training and ships 800 to 999 are for testing. the cnn trains on ships 0 to
-# 599 and ships 600 to 799 pick the best random start
+# this file reads the states file and the episodes file. also the maps file and saves the question 1 tables in the
+# results folder. ships 0 to 799 are for training and ships 800 to 999 are for testing the cnn trains on ships 0 to 599
+# and ships 600 to 799 pick the best random start
 
 TRAIN_SHIPS = 800
 CHECK_SHIPS = 600   # the cnn trains on ships below this
@@ -21,9 +21,9 @@ STEP_SIZE = 0.05
 SHARPNESS = 1000    # makes the sigmoid of the hand built cnn almost a cutoff
 
 
-# takes the rows of the states file and the episodes file. adds up the moves and readings of each bot. also adds up the
-# edge shares and long walks. returns one row for each bot with its averages and the ships where it used fewer moves.
-# also its decisions and long walks. also long walks divided by decisions
+# takes the rows of the states file and the episodes file adds up the moves and readings. also the edge shares and long
+# walks of each bot and returns one row for each bot with its averages and the ships where it used fewer moves. also its
+# decisions and its long walks. also long walks divided by decisions
 def episode_table(states, episodes):
     totals = {"baseline": [0, 0, 0], "mine": [0, 0, 0]}   # moves and readings. also ships with fewer moves
     for i in range(0, len(episodes), 2):   # every ship has the baseline row and then my row
@@ -60,8 +60,8 @@ def episode_table(states, episodes):
     return table
 
 
-# takes the rows of the states file and the saved maps. adds up the ruled out map in the 11 by 11 window around the
-# locatorbot for every training state with saved maps. returns one row for every bot and cell of the window with the
+# takes the rows of the states file and the saved maps adds up the ruled out map in the 11 by 11 window around the
+# locatorbot for every training state with saved maps and returns one row for every bot and cell of the window with the
 # share of states where that cell is ruled out
 def footprint_pictures(states, maps):
     size = 2 * WINDOW + 1
@@ -89,8 +89,8 @@ def footprint_pictures(states, maps):
     return table
 
 
-# takes two lists of 0 and 1 where 1 means my bot. the first list is the guesses and the second is the real labels.
-# returns the percent right on the baseline states and on my states. also returns the average of the two
+# takes two lists of 0 and 1 where 1 means my bot the guesses and the real labels and returns the percent right on the
+# baseline states and on my states. also the average of the two
 def accuracy(guesses, labels):
     right = [0, 0]
     total = [0, 0]
@@ -103,7 +103,7 @@ def accuracy(guesses, labels):
     return [round(baseline, 1), round(mine, 1), round((baseline + mine) / 2, 1)]
 
 
-# takes a list of edge shares and a cutoff. returns a list with 1 for every share below the cutoff and 0 otherwise
+# takes a list of edge shares and a cutoff and returns a list with 1 for every share below the cutoff and 0 otherwise
 def cutoff_guesses(shares, cutoff):
     guesses = []
     for share in shares:
@@ -114,8 +114,8 @@ def cutoff_guesses(shares, cutoff):
     return guesses
 
 
-# takes the edge shares and labels of the training states and tries every cutoff from 0.01 to 3. returns the one with
-# the best average accuracy
+# takes the edge shares and labels of the training states tries every cutoff from 0.01 to 3 and returns the one with the
+# best average accuracy
 def best_cutoff(shares, labels):
     best = None
     best_accuracy = -1
@@ -128,8 +128,8 @@ def best_cutoff(shares, labels):
     return best
 
 
-# the cnn. it slides 3 by 3 filters over the two maps and applies a relu. then it averages every filter over the whole
-# map. last it gives one weight to each filter and applies a sigmoid
+# the cnn with one layer of 3 by 3 filters on the two maps and relu. also the average over the whole map. also one
+# weight for each filter and a sigmoid
 class FootprintCNN(torch.nn.Module):
     # makes the filters and the weights with random starting values
     def __init__(self):
@@ -144,9 +144,9 @@ class FootprintCNN(torch.nn.Module):
         return torch.sigmoid(self.linear(pooled)).squeeze(1)
 
 
-# takes a cutoff and sets the weights of a new cnn by hand. returns that cnn. filter 1 counts the possible neighbors of
-# every ruled out cell and filter 2 marks every ruled out cell. the chance is above one half when the edge share is
-# below the cutoff
+# takes a cutoff sets the weights of a new cnn by hand and returns it. filter 1 counts the possible neighbors of every
+# ruled out cell and filter 2 marks every ruled out cell. also the chance is above one half when the edge share is below
+# the cutoff
 def hand_built_cnn(cutoff):
     model = FootprintCNN()
     with torch.no_grad():
@@ -165,8 +165,8 @@ def hand_built_cnn(cutoff):
     return model
 
 
-# takes a seed and the training maps. also takes their labels. trains a new cnn with random batches and the binary cross
-# entropy loss. returns the trained cnn
+# takes a seed and the training maps with their labels trains a new cnn with random batches and the binary cross entropy
+# loss and returns it
 def train_cnn(start, maps, labels):
     torch.manual_seed(start)
     random.seed(start)
@@ -183,7 +183,8 @@ def train_cnn(start, maps, labels):
     return model
 
 
-# takes a cnn and a tensor of maps. returns a list with 1 for every state whose chance is above one half and 0 otherwise
+# takes a cnn and a tensor of maps and returns a list with 1 for every state whose chance is above one half and 0
+# otherwise
 def cnn_guesses(model, maps):
     with torch.no_grad():
         chances = model(maps).tolist()
@@ -196,7 +197,7 @@ def cnn_guesses(model, maps):
     return guesses
 
 
-# takes the saved maps and a list of positions. returns the maps at those positions as one tensor
+# takes the saved maps and a list of positions and returns the maps at those positions as one tensor
 def to_tensor(maps, picked):
     chosen = []
     for index in picked:
@@ -204,7 +205,7 @@ def to_tensor(maps, picked):
     return torch.tensor(np.array(chosen), dtype=torch.float32)
 
 
-# takes a name and a cnn. returns one row for every weight of its two filters and one row for each filter bias
+# takes a name and a cnn and returns one row for every weight of its two filters and one row for each filter bias
 def filter_rows(name, model):
     weights = model.conv.weight.tolist()
     biases = model.conv.bias.tolist()
@@ -222,8 +223,8 @@ def filter_rows(name, model):
     return rows
 
 
-# reads the results and runs every part of question 1. saves the q1 episodes file and the q1 pictures file in the
-# results folder. also saves the q1 main file and the q1 cnn starts file. also saves the q1 cnn filters file
+# reads the results runs every part of question 1 and saves the q1 episodes file and the q1 pictures file. also the q1
+# main file and the q1 cnn starts file. also the q1 cnn filters file in the results folder
 def main():
     states = pd.read_csv("results/states.csv").values.tolist()
     episodes = pd.read_csv("results/episodes.csv").values.tolist()
@@ -256,7 +257,7 @@ def main():
     table = [[name, "all 200 test ships", len(test_labels)] +
              accuracy(cutoff_guesses(test_shares, cutoff), test_labels)]
 
-    # the cnn only uses the ships with saved maps. their states are split into three parts by ship number
+    # the cnn only uses the ships with saved maps split into training and checking states. also test states
     picked = {"train": [], "check": [], "test": []}
     labels = {"train": [], "check": [], "test": []}
     shares = []   # the edge share of every test state with saved maps
