@@ -7,20 +7,20 @@ import pandas as pd
 from features import biggest_probability, edge_share, two_maps
 from simulation import D, SEED, run_episode, setup_trial
 
-# this file runs the baseline bot and my bot on the same 1000 ships with the pool, and saves states.csv and
-# episodes.csv in the results folder and maps.npy in the data folder. ship i uses seed i for the ship and the starting
-# cells and seed 67 + i for the detector
+# this file runs the baseline bot and my bot on the same 1000 ships with the pool. it saves the states file and the
+# episodes file in the results folder. it also saves the maps file in the data folder. ship i uses seed i to make the
+# ship and pick the starting cells. the detector uses seed 67 + i
 
 SHIPS = 1000
-MAP_EVERY = 4   # the maps are only saved for every fourth ship, saving all of them takes too much memory
+MAP_EVERY = 4   # the maps are only saved for every fourth ship since saving all of them takes too much memory
 
 STATE_COLUMNS = ["ship", "bot", "row", "col", "moves_so_far", "readings_so_far", "moves_left", "edge_share",
                  "biggest_prob"]
 EPISODE_COLUMNS = ["ship", "bot", "moves", "readings"]
 
 
-# takes a ship number, runs both bots on that ship, and returns three lists, the rows for states.csv, the rows for
-# episodes.csv and the two maps of every state when the ship number is a multiple of 4
+# takes a ship number and runs both bots on that ship. returns the rows for the states file and the rows for the
+# episodes file. also returns the two maps of every state when the ship number is a multiple of 4
 def run_ship(trial):
     ship, bot_start, lost = setup_trial(D, trial)
     state_rows = []
@@ -38,8 +38,8 @@ def run_ship(trial):
     return state_rows, episode_rows, maps
 
 
-# runs every ship with the pool, joins the lists of all the ships, and saves states.csv and episodes.csv in the
-# results folder and maps.npy in the data folder
+# runs every ship with the pool and joins the lists of all the ships. saves the states file and the episodes file in the
+# results folder. also saves the maps file in the data folder
 def main():
     print(f"Running {SHIPS} ships")
     with Pool() as pool:

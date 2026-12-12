@@ -4,9 +4,9 @@ import random
 import pandas as pd
 import torch
 
-# this file reads states.csv and saves the question 2 tables in the results folder. the number of groups of the
-# lookup table is picked with ships 0 to 599 for fitting and ships 600 to 799 for checking, and ships 800 to 999 are
-# only used for testing
+# this file reads the states file and saves the question 2 tables in the results folder. the number of groups of the
+# lookup table is picked with ships 0 to 599 for fitting and ships 600 to 799 for checking. ships 800 to 999 are only
+# used for testing
 
 TRAIN_SHIPS = 800
 CHECK_SHIPS = 600
@@ -19,8 +19,8 @@ RANDOM_SIZE = 0.05
 CURVE_POINTS = 200      # points of the table and the network saved for the plot
 
 
-# takes the rows of states.csv and two ship numbers, and returns two lists, the biggest probability and the moves left
-# of every state of my bot on the ships from first up to but not including last
+# takes the rows of the states file and two ship numbers. returns two lists with the biggest probability and the moves
+# left of every state of my bot. it only uses the ships from first up to but not including last
 def my_states(states, first, last):
     values = []
     lefts = []
@@ -31,9 +31,9 @@ def my_states(states, first, last):
     return values, lefts
 
 
-# takes the biggest probabilities, the moves left and a number of groups, sorts the states by biggest probability,
-# cuts them into groups of the same size, and returns the biggest value in every group and the average moves left of
-# every group
+# takes the biggest probabilities and the moves left. also takes a number of groups. sorts the states by biggest
+# probability and cuts them into groups of the same size. returns the biggest value in every group and the average moves
+# left of every group
 def fit_table(values, lefts, groups):
     pairs = []
     for i in range(len(values)):
@@ -53,8 +53,8 @@ def fit_table(values, lefts, groups):
     return tops, averages
 
 
-# takes the biggest value of every group and one value, and returns the first group whose biggest value is at least
-# the value, or the last group
+# takes the biggest value of every group and one value. returns the first group whose biggest value is at least the
+# value or the last group
 def table_group(tops, value):
     for group in range(len(tops)):
         if value <= tops[group]:
@@ -62,7 +62,7 @@ def table_group(tops, value):
     return len(tops) - 1
 
 
-# takes the lookup table and a list of values, and returns a list with the average of the group of every value
+# takes the lookup table and a list of values. returns a list with the average of the group of every value
 def predict_table(tops, averages, values):
     predictions = []
     for value in values:
@@ -70,7 +70,7 @@ def predict_table(tops, averages, values):
     return predictions
 
 
-# takes a list of predictions and a list of real moves left, and returns the average absolute gap between them
+# takes a list of predictions and a list of real moves left. returns the average absolute gap between them
 def mean_absolute_error(predictions, lefts):
     total = 0
     for i in range(len(lefts)):
@@ -78,8 +78,9 @@ def mean_absolute_error(predictions, lefts):
     return total / len(lefts)
 
 
-# takes the lookup table, makes a network with one hidden layer of sigmoids, one sigmoid for every step between two
-# groups, sets its weights by hand so it gives the table on the log of the biggest probability, and returns it
+# takes the lookup table and makes a network with one hidden layer of sigmoids. it has one sigmoid for every step
+# between two groups. sets its weights by hand so it gives the table on the log of the biggest probability. returns the
+# network
 def table_network(tops, averages):
     steps = len(averages) - 1
     hidden = torch.nn.Linear(1, steps)
@@ -93,7 +94,7 @@ def table_network(tops, averages):
     return torch.nn.Sequential(hidden, torch.nn.Sigmoid(), output)
 
 
-# takes a list of values, and returns a tensor with one row for every value holding the log of the value
+# takes a list of values. returns a tensor with one row for every value holding the log of the value
 def network_inputs(values):
     rows = []
     for value in values:
@@ -101,8 +102,8 @@ def network_inputs(values):
     return torch.tensor(rows, dtype=torch.float32)
 
 
-# takes a network, the training values and moves left, a number of steps and a step size, and trains the network with
-# Adam on the mean squared error over all the training states at once, it returns nothing
+# takes a network and the training values with their moves left. also takes a number of steps and a step size. trains
+# the network with Adam on the mean squared error over all the training states at once and returns nothing
 def train_network(network, values, lefts, steps, step_size):
     inputs = network_inputs(values)
     targets = torch.tensor(lefts, dtype=torch.float32)
@@ -114,22 +115,22 @@ def train_network(network, values, lefts, steps, step_size):
         optimizer.step()
 
 
-# takes a network and a list of values, and returns a list with the prediction of the network for every value
+# takes a network and a list of values. returns a list with the prediction of the network for every value
 def predict_network(network, values):
     with torch.no_grad():
         predictions = network(network_inputs(values)).squeeze(1).tolist()
     return predictions
 
 
-# takes a name and the train and test predictions and moves left, and returns a row with the name, the train error
-# and the test error
+# takes a name and the predictions for the train and test states. also takes their real moves left. returns a row with
+# the name and the train error. also the test error
 def error_row(name, train_predictions, train_lefts, test_predictions, test_lefts):
     return [name, round(mean_absolute_error(train_predictions, train_lefts), 1),
             round(mean_absolute_error(test_predictions, test_lefts), 1)]
 
 
-# reads states.csv, runs every part of question 2 and saves q2_tuning.csv, q2_errors.csv, q2_table.csv and
-# q2_curve.csv in the results folder
+# reads the states file and runs every part of question 2. saves the q2 tuning file and the q2 errors file in the
+# results folder. also saves the q2 table file and the q2 curve file
 def main():
     states = pd.read_csv("results/states.csv").values.tolist()
     fit_values, fit_lefts = my_states(states, 0, CHECK_SHIPS)
@@ -150,7 +151,8 @@ def main():
             best_error = error
     pd.DataFrame(tuning, columns=["groups", "error on ships 600 to 799"]).to_csv("results/q2_tuning.csv", index=False)
 
-    # the two simple guesses, the moves left of a random training state and the average of the training states
+    # the two simple guesses. one is the moves left of a random training state and the other is the average of the
+    # training states
     random.seed(0)
     train_average = sum(train_lefts) / len(train_lefts)
     guesses = {"random": [[], []], "average": [[], []]}
@@ -168,7 +170,7 @@ def main():
     errors.append(error_row(f"lookup table with {best} groups", predict_table(tops, averages, train_values),
                             train_lefts, predict_table(tops, averages, test_values), test_lefts))
 
-    # the network made from the table, before and after training
+    # the network made from the table before and after training
     network = table_network(tops, averages)
     errors.append(error_row("network made from the table, no training", predict_network(network, train_values),
                             train_lefts, predict_network(network, test_values), test_lefts))
@@ -187,7 +189,7 @@ def main():
     pd.DataFrame(errors, columns=["prediction", "train error", "test error"]).to_csv("results/q2_errors.csv",
                                                                                     index=False)
 
-    # every group with its range, its prediction and the real average of the test states in it
+    # every group with its range and its prediction. also the real average of the test states in it
     train_counts = []
     test_totals = []
     test_counts = []
@@ -213,7 +215,7 @@ def main():
     pd.DataFrame(table, columns=["group", "lowest biggest prob", "highest biggest prob", "train states", "prediction",
                                  "test states", "test average"]).to_csv("results/q2_table.csv", index=False)
 
-    # the table and the trained network at evenly spread points on a log scale, for the plot
+    # the table and the trained network at evenly spread points on a log scale for the plot
     curve = []
     lower = math.log(min(train_values))
     upper = math.log(max(train_values))

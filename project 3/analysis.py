@@ -6,20 +6,19 @@ matplotlib.use("Agg")   # saves the charts as files instead of opening a window
 import matplotlib.pyplot as plt
 import pandas as pd
 
-# this file reads the csv files in the results folder and saves the three charts used in the writeup in the plots
-# folder
+# this file reads the csv files in the results folder. it saves the three charts used in the writeup in the plots folder
 
-MINE_COLOR = "#4a3aa7"   # the color of my bot, the same as project 2
+MINE_COLOR = "#4a3aa7"   # the color of my bot which is the same as in project 2
 
 
-# takes a file name, saves the current chart with that name in the plots folder and closes it
+# takes a file name and saves the current chart with that name in the plots folder. then closes it
 def save_chart(name):
     plt.savefig("plots/" + name, dpi=120, bbox_inches="tight")
     plt.close()
 
 
-# takes the q1_pictures table, averages the share ruled out of the cells 0 to 5 steps away from the locatorbot for
-# each bot, draws one line for each bot and saves footprints.png
+# takes the q1 pictures table. averages the share ruled out of the cells 0 to 5 steps away from the locatorbot for each
+# bot. draws one line for each bot and saves the footprints plot
 def plot_footprints(table):
     rows = table.values.tolist()
     plt.figure(figsize=(7, 4.5))
@@ -48,8 +47,8 @@ def plot_footprints(table):
     save_chart("footprints.png")
 
 
-# takes the q1_cnn_filters table, draws the 3 by 3 weights of the two filters of the hand built cnn on the top row
-# and the trained cnn on the bottom row with every weight written in its cell, and saves cnn_filters.png
+# takes the q1 cnn filters table. draws the 3 by 3 weights of the two filters of the hand built cnn on the top row and
+# the trained cnn on the bottom row. writes every weight in its cell and saves the cnn filters plot
 def plot_filters(table):
     rows = table.values.tolist()
     figure, axes = plt.subplots(2, 4, figsize=(12, 6.5))
@@ -67,7 +66,7 @@ def plot_filters(table):
                 for name, filter_number, map_name, i, j, weight in rows:
                     if name == model and filter_number == number and map_name == which:
                         grid[i][j] = weight
-                biggest = 0.001   # the largest absolute weight, so the colors are the same on both sides of 0
+                biggest = 0.001   # the largest absolute weight so the colors are the same on both sides of 0
                 for line in grid:
                     for weight in line:
                         biggest = max(biggest, abs(weight))
@@ -83,8 +82,8 @@ def plot_filters(table):
     save_chart("cnn_filters.png")
 
 
-# takes the q2_curve table and the q2_table table, draws the lookup table and the network against the biggest
-# probability with the real average moves left of the test states in every group as dots, and saves q2_curve.png
+# takes the q2 curve table and the q2 table. draws the lookup table and the network against the biggest probability.
+# also draws the real average moves left of the test states in every group as dots and saves the q2 curve plot
 def plot_curve(curve, table):
     plt.figure(figsize=(8, 5))
     plt.plot(list(curve["biggest prob"]), list(curve["table"]), color="#9a9a9a", linewidth=3, label="lookup table")
